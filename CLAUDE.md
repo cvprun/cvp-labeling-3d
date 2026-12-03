@@ -30,7 +30,8 @@ cvp-labeling-3d: 포인트 클라우드 라벨링 편집기 npm 라이브러리(
 ## 시험
 
 - 라이브러리 시험은 `src/**/*.test.{ts,tsx}`, 데모 시험은 `demo/**/*.test.{ts,tsx}` 다(vitest 프로젝트 `lib` · `demo`)
-- E2E(`e2e-tests/`)는 `dist/` 를 `wrangler pages dev` 로 띄워 돈다. 모든 시험이 콘솔 오류 · 경고 · CSP 위반 0 을 본다. 준비물은 결과 파일을 커밋한다(`grid.laz` 는 `e2e-tests/files/make-laz.py`)
+- E2E(`e2e-tests/`)는 `dist/` 를 `wrangler pages dev` 로 띄워 돈다. 모든 시험이 콘솔 오류 · 경고 · CSP 위반 0 을 본다(헤드리스 소프트웨어 WebGL 의 "GPU stall due to ReadPixels" 알림 한 줄만 거른다). 준비물은 `e2e-tests/files/make.mjs`(Node)와 `make-laz.py`(`grid.laz`, laspy)가 만들고 결과 파일을 커밋한다
+- 원근 보기의 왼쪽 아래는 도구 안내 카드가 덮는다. E2E 에서 캔버스를 끌 때 그 자리를 피한다
 - 편집기 코드의 출처와 기준 커밋은 [이식 기준](docs/guides/origin.md) 에 있다
 
 ## 글
