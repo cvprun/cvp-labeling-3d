@@ -1,0 +1,243 @@
+import type {DatasetLockReason, ReplaceAnnotationsItem} from '@/types/annotation';
+import type {
+  AnnotationRow,
+  AnnotationTag,
+  ClassGeometryType,
+  ClassRow,
+  Issue,
+  IssueComment,
+  IssueStatus,
+  KeypointPreset,
+  Sample,
+  SampleStatus,
+  SampleTag,
+  TagApplicableTo,
+  TagMeta,
+  TagValueType,
+} from '@/types/dataset';
+import type {Dimension, DimensionGeometry, DimensionKind} from '@/types/dimension';
+import type {Guide, GuideGeometry, GuideKind} from '@/types/guide';
+
+/**
+ * 3D 편집기의 host 포트(docs/guides/editor-boundary.md "host 포트"). 편집기가 앱에서 받는 것은
+ * 이것뿐이다. 항목은 앱의 데이터 훅과 같은 이름 · 모양이고, 앱은 지금의 훅을 묶어 준다. 편집기 코드는
+ * `host/hooks.ts` 의 같은 이름 훅을 부른다.
+ *
+ * 훅을 돌려받는 항목은 메서드 꼴로 적는다. 메서드의 인자는 양방향으로 맞춰 보므로 앱 훅의 인자 타입과 이
+ * 파일의 타입이 한쪽으로만 맞아도 묶을 수 있다.
+ */
+
+export interface HostQuery<T> {
+  data: T | undefined;
+  isLoading: boolean;
+}
+
+/** `mutate` 의 콜백. TanStack Query 의 `MutateOptions` 와 같은 이름이다. */
+export interface HostMutateOptions<R> {
+  onSuccess?: (data: R) => void;
+  onError?: (error: unknown) => void;
+}
+
+export interface HostMutation<V, R = unknown> {
+  mutate(vars: V, options?: HostMutateOptions<R>): void;
+  mutateAsync(vars: V): Promise<R>;
+  isPending: boolean;
+}
+
+/** 저장 실패의 갈래. */
+export type SaveErrorKind = 'conflict' | 'locked' | 'failed';
+
+/** 원본 내려받기 진행(포인트 클라우드). `total` 은 서버가 크기를 알리지 않으면 null 이다. */
+export interface SampleDownloadProgress {
+  loaded: number;
+  total: number | null;
+}
+
+/** 텍스처 · 옥트리 올리기 진행. */
+export interface UploadProgress {
+  loaded: number;
+  total: number;
+}
+
+export type OctreeUploadStage = 'read' | 'build' | 'encode' | 'upload';
+
+export interface ReplaceDimensionsItem {
+  kind: DimensionKind;
+  geometry: DimensionGeometry;
+  label?: string | null;
+  frame_index?: number | null;
+  is_hidden?: boolean;
+  is_locked?: boolean;
+}
+
+export interface ReplaceGuidesItem {
+  kind: GuideKind;
+  geometry: GuideGeometry;
+  label?: string | null;
+  frame_index?: number | null;
+  is_hidden?: boolean;
+  is_locked?: boolean;
+}
+
+export interface ClassInput {
+  name?: string;
+  color?: string;
+  geometryType?: ClassGeometryType;
+  hotkey?: string | null;
+  settings?: Record<string, unknown>;
+  sortOrder?: number;
+}
+
+export interface TagMetaInput {
+  name?: string;
+  color?: string;
+  valueType?: TagValueType;
+  applicableTo?: TagApplicableTo;
+  possibleValues?: string[] | null;
+}
+
+/** 썸네일을 그릴 샘플(주소 · 캐시 무효화에 쓰는 칸). */
+export interface ThumbnailTarget {
+  id: string;
+  dataset_id: string;
+  sample_type: string;
+  updated_at: string;
+}
+
+export interface Editor3DHost {
+  // 샘플 · 라벨
+  useSample(sampleId: string | undefined): HostQuery<Sample>;
+  useSiblingSamples(datasetId: string | undefined): HostQuery<Sample[]>;
+  useAnnotations(sampleId: string | undefined): HostQuery<AnnotationRow[]>;
+  useReplaceAnnotations(): HostMutation<
+    {sampleId: string; items: ReplaceAnnotationsItem[]},
+    AnnotationRow[]
+  >;
+  useUpdateSample(sampleId: string | undefined): HostMutation<{
+    name?: string;
+    status?: SampleStatus;
+    metadata?: Record<string, unknown>;
+  }>;
+  useWritable(datasetId: string | undefined): {
+    writable: boolean;
+    lockReason: DatasetLockReason | null;
+  };
+  useCurrentUserId(): string | null;
+
+  // 클래스 · 키포인트 프리셋
+  useClasses(datasetId: string | undefined): HostQuery<ClassRow[]>;
+  useCreateClass(): HostMutation<
+    ClassInput & {datasetId: string; name: string},
+    ClassRow | null
+  >;
+  useUpdateClass(classId: string | undefined): HostMutation<ClassInput>;
+  useClassGeometryUsage(
+    datasetId: string | undefined,
+    classId: string | undefined
+  ): HostQuery<Partial<Record<string, number>>>;
+  useKeypointPresets(projectId: string | undefined): HostQuery<KeypointPreset[]>;
+
+  // 태그
+  useTagMetas(datasetId: string | undefined): HostQuery<TagMeta[]>;
+  useCreateTagMeta(): HostMutation<TagMetaInput & {datasetId: string; name: string}>;
+  useUpdateTagMeta(tagMetaId: string | undefined): HostMutation<TagMetaInput>;
+  useSampleTags(sampleId: string | undefined): HostQuery<SampleTag[]>;
+  useUpsertSampleTag(): HostMutation<{
+    sampleId: string;
+    tagMetaId: string;
+    value?: string | null;
+    frameIndex?: number | null;
+    frameEnd?: number | null;
+  }>;
+  useRemoveSampleTag(): HostMutation<string>;
+  useAnnotationTags(annotationId: string | undefined): HostQuery<AnnotationTag[]>;
+  useUpsertAnnotationTag(): HostMutation<{
+    annotationId: string;
+    tagMetaId: string;
+    value?: string | null;
+  }>;
+  useRemoveAnnotationTag(): HostMutation<string>;
+
+  // 이슈
+  useSampleIssues(sampleId: string | undefined): HostQuery<Issue[]>;
+  useIssueComments(issueId: string | undefined): HostQuery<IssueComment[]>;
+  useCreateIssue(): HostMutation<
+    {
+      sampleId: string;
+      posX: number;
+      posY: number;
+      body: string;
+      frameIndex?: number | null;
+      posZ?: number | null;
+    },
+    Issue | null
+  >;
+  useUpdateIssueStatus(): HostMutation<{issueId: string; status: IssueStatus}>;
+  useDeleteIssue(): HostMutation<{issueId: string}>;
+  useAddIssueComment(): HostMutation<{issueId: string; body: string}>;
+  useDeleteIssueComment(): HostMutation<{issueCommentId: string}>;
+
+  // 치수 · 가이드 · 텍스처 · 썸네일 · 옥트리
+  useSampleDimensions(sampleId: string | undefined): HostQuery<Dimension[]>;
+  useReplaceSampleDimensions(): HostMutation<
+    {
+      sampleId: string;
+      items: ReplaceDimensionsItem[];
+      expectedUpdatedAt?: string | null;
+    },
+    Dimension[]
+  >;
+  useSampleGuides(sampleId: string | undefined): HostQuery<Guide[]>;
+  useReplaceSampleGuides(): HostMutation<
+    {sampleId: string; items: ReplaceGuidesItem[]; expectedUpdatedAt?: string | null},
+    Guide[]
+  >;
+  useUploadSampleTexture(): HostMutation<{
+    datasetId: string;
+    file: File;
+    sampleId?: string;
+    onProgress?: (progress: UploadProgress) => void;
+    signal?: AbortSignal;
+  }>;
+  useDeleteSampleTexture(): HostMutation<{datasetId: string; sampleId: string}>;
+  useUploadSampleThumbnail(): HostMutation<{
+    datasetId: string;
+    sampleId: string;
+    blob: Blob;
+  }>;
+  useDeleteSampleThumbnail(): HostMutation<{datasetId: string; sampleId: string}>;
+  useUploadSampleOctree(): HostMutation<{
+    datasetId: string;
+    sampleId: string;
+    file: Blob;
+    fileName?: string;
+    onProgress?: (stage: OctreeUploadStage, fraction: number) => void;
+    signal?: AbortSignal;
+  }>;
+  useDeleteSampleOctree(): HostMutation<{datasetId: string; sampleId: string}>;
+
+  // 이미지 주소 · 명령형 읽기
+  /** 샘플 썸네일의 blob 주소. 썸네일이 없는 종류이거나 받는 중이면 null 이다. */
+  useSampleThumbnailUrl(
+    sample: ThumbnailTarget | null | undefined,
+    width: number
+  ): string | null;
+  /** 이전 샘플에서 복제 · 저장 충돌 뒤 다시 읽기. 실패는 던진다. */
+  useFetchAnnotations(): (sampleId: string) => Promise<AnnotationRow[]>;
+  /** 이웃 샘플(행 · 라벨 · 원본)을 미리 받아 둔다. */
+  usePrefetchNeighbor(): (datasetId: string, sampleId: string) => void;
+  /** 다른 곳에서 바뀐 라벨을 다시 읽게 한다. */
+  useRefreshAnnotations(): (sampleId: string) => Promise<void>;
+  getSampleContent(
+    datasetId: string,
+    sampleId: string,
+    onProgress?: (progress: SampleDownloadProgress) => void
+  ): Promise<Blob>;
+  getSampleTexture(datasetId: string, sampleId: string): Promise<Blob>;
+  /** 옥트리(CVPO)를 Range 로 읽는 주소. */
+  octreeUrl(datasetId: string, sampleId: string): string;
+
+  // 오류
+  saveErrorKind(error: unknown): SaveErrorKind;
+  errorText(error: unknown): string;
+}

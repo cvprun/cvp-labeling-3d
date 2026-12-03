@@ -1,0 +1,450 @@
+import {act, screen, waitFor, within} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
+
+import type {Editor3DHost} from '@/host/host';
+import {createFakeHost, renderWithHost} from '@/host/testing';
+import Editor3D from '@/Editor3D';
+import {useAnnotationEditor} from '@/store/annotation-editor';
+import type {ReplaceAnnotationsItem} from '@/types/annotation';
+import type {AnnotationRow, ClassDef, Sample} from '@/types/dataset';
+
+global.URL.createObjectURL = vi.fn(() => 'blob:mock');
+global.URL.revokeObjectURL = vi.fn();
+
+vi.mock('@/i18n/useEditorI18n', () => ({
+  useEditorI18n: () => ({
+    t: (key: string) => key,
+    changeLanguage: vi.fn(),
+    getCurrentLanguage: () => 'en',
+  }),
+}));
+
+// 캔버스(three.js)는 jsdom 에서 그릴 수 없다. 대역은 편집기가 ref 로 부르는 손잡이만 주고,
+// 세그멘테이션은 시험이 정한 값을 돌려준다. 시험이 정하지 않은 손잡이는 아무것도 하지 않는다.
+const canvas = vi.hoisted(() => ({
+  segments: [] as Array<{classId: string; geometry: unknown}>,
+}));
+vi.mock('@/components/PointCloudCanvas', async () => {
+  const {forwardRef, useImperativeHandle} = await import('react');
+  const handle = new Proxy(
+    {
+      exportSegmentation: () => canvas.segments,
+      undoSegmentation: () => false,
+      redoSegmentation: () => false,
+      cancelPendingShape: () => false,
+    } as Record<string, unknown>,
+    {get: (target, key: string) => target[key] ?? (() => undefined)}
+  );
+  const PointCloudCanvas = forwardRef(function PointCloudCanvas(_props, ref) {
+    useImperativeHandle(ref, () => handle);
+    return <div data-testid="point-cloud-canvas" />;
+  });
+  return {default: PointCloudCanvas};
+});
+
+const SAMPLE = {
+  id: 'sample-1',
+  dataset_id: 'dataset-1',
+  name: 'scan.ply',
+  sample_type: 'point_cloud',
+  metadata: {},
+} as Sample;
+// 옥트리(CVPO)가 있는 샘플은 스트리밍으로 열린다(보기 전용).
+const STREAMING_SAMPLE = {
+  ...SAMPLE,
+  metadata: {octree: {storage_key: 'octree-key', format: 'cvpo'}},
+} as Sample;
+// 가짜 host 의 데이터는 렌더마다 같은 객체여야 한다(새 배열이면 그 값에 걸린 effect 가 되풀이된다).
+const SAMPLE_QUERY = {data: SAMPLE, isLoading: false};
+const STREAMING_SAMPLE_QUERY = {data: STREAMING_SAMPLE, isLoading: false};
+// jsdom 의 Blob 에 기대지 않고 원본 내려받기를 흉내 낸다.
+const CONTENT = {arrayBuffer: () => Promise.resolve(new ArrayBuffer(8))} as Blob;
+
+const h = {
+  classes: {data: [] as ClassDef[], isLoading: false},
+  writable: {writable: true, lockReason: null} as ReturnType<
+    Editor3DHost['useWritable']
+  >,
+  openSample: vi.fn(),
+  back: vi.fn(),
+  openPresets: vi.fn(),
+};
+
+function makeHost(over: Partial<Editor3DHost> = {}) {
+  return createFakeHost({
+    useSample: () => SAMPLE_QUERY,
+    useClasses: () => h.classes,
+    useWritable: () => h.writable,
+    getSampleContent: () => Promise.resolve(CONTENT),
+    ...over,
+  });
+}
+
+const HOST = makeHost();
+
+function renderEditor(props: {datasetId?: string; host?: Editor3DHost} = {}) {
+  return renderWithHost(
+    <Editor3D
+      sampleId="sample-1"
+      datasetId={props.datasetId ?? 'dataset-1'}
+      projectId="proj-1"
+      onOpenSample={h.openSample}
+      onBack={h.back}
+      onOpenKeypointPresets={h.openPresets}
+    />,
+    props.host ?? HOST
+  );
+}
+
+async function renderReady(host?: Editor3DHost) {
+  renderEditor({host});
+  await waitFor(() => expect(screen.getByTestId('annotate-root')).toBeInTheDocument());
+}
+
+function makeClass(over: Partial<ClassDef> & Pick<ClassDef, 'id' | 'name'>): ClassDef {
+  return {
+    dataset_id: 'dataset-1',
+    color: '#22c55e',
+    geometry_type: 'classification',
+    hotkey: null,
+    settings: {},
+    sort_order: 0,
+    created_at: '',
+    updated_at: '',
+    ...over,
+  };
+}
+
+function row(over: Partial<AnnotationRow>): AnnotationRow {
+  return {
+    id: 'row',
+    sample_id: 'sample-1',
+    class_id: 'class-1',
+    geometry_type: 'classification',
+    geometry: {},
+    frame_index: null,
+    track_id: null,
+    is_locked: false,
+    is_hidden: false,
+    sort_order: 0,
+    created_by: null,
+    created_at: '',
+    updated_at: '',
+    ...over,
+  };
+}
+
+function labelAnnotations() {
+  return useAnnotationEditor
+    .getState()
+    .annotations.filter(a => a.geometryType === 'classification');
+}
+
+describe('Editor3D', () => {
+  beforeEach(() => {
+    h.classes = {data: [], isLoading: false};
+    h.writable = {writable: true, lockReason: null};
+    canvas.segments = [];
+    useAnnotationEditor.getState().resetEditor();
+  });
+
+  it('잠긴 데이터셋이면 편집기 위에 저장할 수 없다는 띠를 보인다', async () => {
+    h.writable = {writable: false, lockReason: 'manual'};
+    renderEditor();
+    await waitFor(() => {
+      expect(screen.getByTestId('editor-lock-banner')).toHaveTextContent(
+        'datasetLock.editorLocked'
+      );
+    });
+  });
+
+  it('draws nothing for a sample of another dataset (the app redirects first)', () => {
+    const {container} = renderEditor({datasetId: 'dataset-other'});
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('포인트 클라우드가 아닌 샘플에는 아무것도 그리지 않는다', () => {
+    const image = {data: {...SAMPLE, sample_type: 'image'} as Sample, isLoading: false};
+    const {container} = renderEditor({host: makeHost({useSample: () => image})});
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('저장하면 캔버스의 세그멘테이션을 point_segmentation 항목으로 함께 보낸다', async () => {
+    const cuboid = row({
+      id: 'row-cuboid',
+      class_id: 'class-box',
+      geometry_type: 'cuboid',
+      geometry: {position: [1, 2, 3], dimensions: [4, 5, 6], rotation: [0, 0, 0.5]},
+    });
+    const rows = {data: [cuboid], isLoading: false};
+    const segmentation = {rle: 'AQID', count: 10, instanceId: 1};
+    canvas.segments = [{classId: 'class-seg', geometry: segmentation}];
+    const replace = vi.fn((vars: {sampleId: string; items: ReplaceAnnotationsItem[]}) =>
+      Promise.resolve(vars.items.map((_, i) => row({id: `saved-${i}`})))
+    );
+    await renderReady(
+      makeHost({
+        useAnnotations: () => rows,
+        useReplaceAnnotations: () => ({
+          mutate: () => {},
+          mutateAsync: replace,
+          isPending: false,
+        }),
+      })
+    );
+    await waitFor(() =>
+      expect(useAnnotationEditor.getState().annotations.map(a => a.id)).toEqual([
+        'row-cuboid',
+      ])
+    );
+
+    await userEvent.keyboard('{Control>}s{/Control}');
+
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+    expect(replace.mock.calls[0][0]).toEqual({
+      sampleId: 'sample-1',
+      items: [
+        expect.objectContaining({classId: 'class-box', geometryType: 'cuboid'}),
+        {
+          classId: 'class-seg',
+          geometryType: 'point_segmentation',
+          geometry: segmentation,
+          isLocked: false,
+          isHidden: false,
+          frameIndex: null,
+          trackId: null,
+        },
+      ],
+    });
+  });
+
+  it('3D 가 그리지 않는 지오메트리의 행은 저장할 때 받은 그대로 돌려보낸다', async () => {
+    const cuboid = row({
+      id: 'row-cuboid',
+      class_id: 'class-box',
+      geometry_type: 'cuboid',
+      geometry: {position: [1, 2, 3], dimensions: [4, 5, 6], rotation: [0, 0, 0.5]},
+    });
+    const rectangle = row({
+      id: 'row-rect',
+      class_id: 'class-rect',
+      geometry_type: 'rectangle',
+      geometry: {x: 1, y: 2, width: 3, height: 4},
+      frame_index: 3,
+      track_id: 'track-1',
+      is_hidden: true,
+    });
+    const segmentation = {rle: 'AQID', count: 10};
+    const segRow = row({
+      id: 'row-seg',
+      class_id: 'class-seg',
+      geometry_type: 'point_segmentation',
+      geometry: segmentation,
+    });
+    const rows = {data: [cuboid, rectangle, segRow], isLoading: false};
+    // 세그멘테이션은 캔버스가 읽어 들인 점 라벨에서 다시 모은다.
+    canvas.segments = [{classId: 'class-seg', geometry: segmentation}];
+    // 서버는 받은 항목을 그대로 행으로 돌려준다.
+    const replace = vi.fn((vars: {sampleId: string; items: ReplaceAnnotationsItem[]}) =>
+      Promise.resolve(
+        vars.items.map((item, i) =>
+          row({
+            id: `saved-${i}`,
+            class_id: item.classId,
+            geometry_type: item.geometryType,
+            geometry: item.geometry,
+            frame_index: item.frameIndex ?? null,
+            track_id: item.trackId ?? null,
+            is_locked: item.isLocked ?? false,
+            is_hidden: item.isHidden ?? false,
+          })
+        )
+      )
+    );
+    await renderReady(
+      makeHost({
+        useAnnotations: () => rows,
+        useReplaceAnnotations: () => ({
+          mutate: () => {},
+          mutateAsync: replace,
+          isPending: false,
+        }),
+      })
+    );
+    // 스토어에는 3D 가 고치는 객체만 들어간다. 세그멘테이션은 캔버스가 맡는다.
+    await waitFor(() =>
+      expect(useAnnotationEditor.getState().annotations.map(a => a.id)).toEqual([
+        'row-cuboid',
+      ])
+    );
+
+    const kept = {
+      classId: 'class-rect',
+      geometryType: 'rectangle',
+      geometry: {x: 1, y: 2, width: 3, height: 4},
+      frameIndex: 3,
+      trackId: 'track-1',
+      isLocked: false,
+      isHidden: true,
+    };
+    await userEvent.keyboard('{Control>}s{/Control}');
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+    expect(replace.mock.calls[0][0].items).toEqual([
+      expect.objectContaining({classId: 'class-box', geometryType: 'cuboid'}),
+      expect.objectContaining({
+        classId: 'class-seg',
+        geometryType: 'point_segmentation',
+      }),
+      kept,
+    ]);
+
+    // 저장한 뒤에도 그 행을 잃지 않는다.
+    await userEvent.keyboard('{Control>}s{/Control}');
+    await waitFor(() => expect(replace).toHaveBeenCalledTimes(2));
+    expect(replace.mock.calls[1][0].items).toHaveLength(3);
+    expect(replace.mock.calls[1][0].items[2]).toEqual(kept);
+    expect(useAnnotationEditor.getState().annotations.map(a => a.geometryType)).toEqual(
+      ['cuboid']
+    );
+  });
+
+  it('옥트리 스트리밍 중에는 세그멘테이션 도구를 끈다', async () => {
+    await renderReady(makeHost({useSample: () => STREAMING_SAMPLE_QUERY}));
+    const lasso = await screen.findByRole('button', {
+      name: /^annotate\.tools\.segmentLasso/,
+    });
+    await waitFor(() => expect(lasso).toHaveAttribute('aria-disabled', 'true'));
+    expect(
+      screen.getByRole('button', {name: /^annotate\.tools\.segmentRect/})
+    ).toHaveAttribute('aria-disabled', 'true');
+    // 큐보이드처럼 세그멘테이션이 아닌 도구는 그대로 쓸 수 있다.
+    expect(
+      screen.getByRole('button', {name: /^annotate\.tools\.cuboid/})
+    ).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('전체를 내려받아 열면 세그멘테이션 도구를 쓸 수 있다', async () => {
+    await renderReady();
+    expect(
+      screen.getByRole('button', {name: /^annotate\.tools\.segmentLasso/})
+    ).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('사이드바 탭과 오브젝트 · 샘플 탭의 서브탭을 보인다', async () => {
+    const user = userEvent.setup();
+    await renderReady();
+
+    const tabs = screen.getAllByRole('tablist');
+    expect(
+      within(tabs[0])
+        .getAllByRole('tab')
+        .map(tab => tab.getAttribute('aria-label'))
+    ).toEqual([
+      'annotate.tabs.objects',
+      'annotate.tabs.classes',
+      'annotate.tabs.sample',
+      'annotate.tabs.issues',
+      'annotate.tabs.settings',
+    ]);
+    // 오브젝트 탭은 목록 넷을 서브탭으로 나눈다.
+    expect(
+      within(tabs[1])
+        .getAllByRole('tab')
+        .map(tab => tab.getAttribute('aria-label'))
+    ).toEqual([
+      'annotate.tabs.objects',
+      'annotate.tabs.points',
+      'annotate.tabs.dimensions',
+      'annotate.tabs.guides',
+    ]);
+
+    await user.click(within(tabs[0]).getByRole('tab', {name: 'annotate.tabs.sample'}));
+    const sampleTabs = screen.getAllByRole('tablist')[1];
+    expect(
+      within(sampleTabs)
+        .getAllByRole('tab')
+        .map(tab => tab.getAttribute('aria-label'))
+    ).toEqual([
+      'annotate.tabs.tags',
+      'annotate.tabs.texture',
+      'annotate.tabs.thumbnail',
+      'annotate.tabs.octree',
+    ]);
+  });
+
+  describe('classification labels', () => {
+    it('adds then removes a sample label as its class hotkey is pressed twice', async () => {
+      h.classes.data = [makeClass({id: 'l1', name: 'cat', hotkey: '1'})];
+      await renderReady();
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: '1'}));
+      });
+      expect(labelAnnotations()).toHaveLength(1);
+      expect(labelAnnotations()[0]).toMatchObject({
+        classId: 'l1',
+        geometryType: 'classification',
+        geometry: {},
+        frameIndex: null,
+        trackId: null,
+      });
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: '1'}));
+      });
+      expect(labelAnnotations()).toHaveLength(0);
+    });
+
+    it('keeps several labels on one sample and leaves the active class alone', async () => {
+      h.classes.data = [
+        makeClass({id: 'l1', name: 'cat', hotkey: '1'}),
+        makeClass({id: 'l2', name: 'dog', hotkey: '2', sort_order: 1}),
+      ];
+      await renderReady();
+      const activeClassBefore = useAnnotationEditor.getState().activeClassId;
+      const toolBefore = useAnnotationEditor.getState().activeTool;
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: '1'}));
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: '2'}));
+      });
+
+      expect(
+        labelAnnotations()
+          .map(a => a.classId)
+          .sort()
+      ).toEqual(['l1', 'l2']);
+      expect(useAnnotationEditor.getState().activeClassId).toBe(activeClassBefore);
+      expect(useAnnotationEditor.getState().activeTool).toBe(toolBefore);
+    });
+
+    it('toggles the label from the Classes panel row', async () => {
+      const user = userEvent.setup();
+      h.classes.data = [makeClass({id: 'l1', name: 'cat'})];
+      await renderReady();
+
+      await user.click(screen.getByRole('tab', {name: 'annotate.tabs.classes'}));
+      await user.click(await screen.findByText('cat'));
+      expect(labelAnnotations()).toHaveLength(1);
+
+      await user.click(screen.getByText('cat'));
+      expect(labelAnnotations()).toHaveLength(0);
+    });
+
+    it('arms a draw tool for shape classes instead of labeling', async () => {
+      h.classes.data = [
+        makeClass({id: 's1', name: 'car', geometry_type: 'cuboid', hotkey: '1'}),
+      ];
+      await renderReady();
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: '1'}));
+      });
+
+      expect(labelAnnotations()).toHaveLength(0);
+      expect(useAnnotationEditor.getState().activeClassId).toBe('s1');
+      expect(useAnnotationEditor.getState().activeTool).toBe('cuboid');
+    });
+  });
+});
