@@ -1129,10 +1129,11 @@ export default function Editor3D({
     }
   }, [sampleIdForTexture, datasetIdForTexture, deleteTextureMutation, errorText]);
 
-  // Derived save state — no effect needed.
+  // Derived save state — no effect needed. 치수선 · 가이드만 바뀌어도 저장할 것이 있다.
+  const hasUnsaved = isDirty || areDimensionsDirty || areGuidesDirty;
   const saveState: 'clean' | 'dirty' | 'saving' | 'saved' = isSaving
     ? 'saving'
-    : isDirty
+    : hasUnsaved
       ? 'dirty'
       : lastSaveOk
         ? 'saved'
@@ -1452,13 +1453,20 @@ export default function Editor3D({
     setRawDataOpen(true);
   }, [collectSaveItems]);
 
+  // 치수선 · 가이드 저장. 아래(CAD dimensions)에서 정의하므로 저장 단추 · Ctrl+S 는 이 ref 로 부른다. 그러지
+  // 않으면 둘은 자동 저장(30초)을 기다리고, 그 전에 샘플을 떠나면 사라진다.
+  const saveSideRowsRef = useRef<() => Promise<void>>(() => Promise.resolve());
+
   const handleSave = useCallback(async () => {
     // 잠긴 데이터셋은 Worker 가 423 으로 거절한다. 단축키(Ctrl+S)도 여기서 멈춘다.
     if (!sampleId || !writable) return;
     setIsSaving(true);
     try {
       const items = collectSaveItems();
-      const saved = await replaceMutation.mutateAsync({sampleId, items});
+      const [saved] = await Promise.all([
+        replaceMutation.mutateAsync({sampleId, items}),
+        saveSideRowsRef.current(),
+      ]);
       keptItems.current = saved.filter(s => !isEditableRow(s)).map(keptSaveItem);
       // Segmentation is re-painted from the canvas labels, so keep it out of the
       // store to avoid it being mis-rendered as a regular object.
@@ -1605,6 +1613,18 @@ export default function Editor3D({
     }, AUTOSAVE_MS);
     return () => clearTimeout(timer);
   }, [areGuidesDirty, handleSaveGuides]);
+
+  // 저장 단추 · Ctrl+S 가 바뀐 치수선 · 가이드를 함께 저장한다(handleSave 의 saveSideRowsRef).
+  useEffect(() => {
+    saveSideRowsRef.current = async () => {
+      const {areDimensionsDirty: dims, areGuidesDirty: guides} =
+        useAnnotationEditor.getState();
+      await Promise.all([
+        dims ? handleSaveDimensions() : undefined,
+        guides ? handleSaveGuides() : undefined,
+      ]);
+    };
+  }, [handleSaveDimensions, handleSaveGuides]);
 
   const handleAddGuide = useCallback(
     (kind: GuideKind, geometry: GuideGeometry) => {
@@ -2609,7 +2629,7 @@ export default function Editor3D({
   const saveStatus =
     saveState === 'saving'
       ? t('annotate.status.saving')
-      : isDirty
+      : hasUnsaved
         ? t('annotate.status.pending')
         : lastSavedAt
           ? t('annotate.status.saved', {time: formatTime(lastSavedAt)})

@@ -4415,10 +4415,14 @@ function PointCloudCanvasInner(
       if (ctx) {
         cancelAnimationFrame(ctx.animationId);
         ctx.controls.dispose();
+        // dispose() 는 WebGL 문맥을 놓지 않는다. 편집기를 닫았다 열기를 되풀이하면 문맥이 쌓여 브라우저 한도(16)를
+        // 넘고 가장 오래된 문맥을 잃는다. 문맥을 먼저 버린다.
+        ctx.renderer.forceContextLoss();
         ctx.renderer.dispose();
         ctx.renderer.domElement.remove();
         for (const v of ctx.orthoViews) {
           v.controls?.dispose();
+          v.renderer.forceContextLoss();
           v.renderer.dispose();
           v.renderer.domElement.remove();
         }

@@ -534,6 +534,61 @@ describe('Editor3D', () => {
     });
   });
 
+  describe('manual save', () => {
+    it('saves changed dimensions and guides with Ctrl+S instead of waiting for autosave', async () => {
+      const replaceDimensions = vi.fn(() => Promise.resolve([]));
+      const replaceGuides = vi.fn(() => Promise.resolve([]));
+      await renderReady(
+        makeHost({
+          useReplaceSampleDimensions: () => ({
+            mutate: () => {},
+            mutateAsync: replaceDimensions,
+            isPending: false,
+          }),
+          useReplaceSampleGuides: () => ({
+            mutate: () => {},
+            mutateAsync: replaceGuides,
+            isPending: false,
+          }),
+        })
+      );
+      act(() => {
+        useAnnotationEditor.getState().addDimension('aligned', {
+          points: [
+            [0, 0, 0],
+            [1, 0, 0],
+          ],
+          plane: 'xy',
+          offset: 0.5,
+        });
+      });
+      // 치수선만 바뀌어도 저장할 것이 있다고 알린다.
+      expect(screen.getByText('annotate.status.pending')).toBeInTheDocument();
+      await userEvent.keyboard('{Control>}s{/Control}');
+      await waitFor(() => expect(replaceDimensions).toHaveBeenCalledTimes(1));
+      expect(replaceDimensions.mock.calls[0]).toEqual([
+        expect.objectContaining({
+          sampleId: 'sample-1',
+          items: [expect.objectContaining({kind: 'aligned'})],
+        }),
+      ]);
+      // 바뀌지 않은 가이드는 저장하지 않는다.
+      expect(replaceGuides).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(useAnnotationEditor.getState().areDimensionsDirty).toBe(false)
+      );
+
+      act(() => {
+        useAnnotationEditor
+          .getState()
+          .addGuide('axis', {points: [[0, 0, 0]], axis: 'z'});
+      });
+      await userEvent.keyboard('{Control>}s{/Control}');
+      await waitFor(() => expect(replaceGuides).toHaveBeenCalledTimes(1));
+      expect(replaceDimensions).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('classification labels', () => {
     it('adds then removes a sample label as its class hotkey is pressed twice', async () => {
       h.classes.data = [makeClass({id: 'l1', name: 'cat', hotkey: '1'})];

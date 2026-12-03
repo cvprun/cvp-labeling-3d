@@ -7,7 +7,7 @@ import ko from '~/i18n/locales/ko.json';
 
 /**
  * 데모 앱의 문구 네임스페이스. 편집기의 문구는 편집기 묶음(`editor3dI18n`)이 따로 가지고, 편집기 화면
- * (`~/EditorScreen`)이 읽힐 때 등록한다. 여기서 라이브러리를 가져오면 첫 화면이 편집기(Konva)까지 받는다.
+ * (`~/EditorScreen`)이 읽힐 때 등록한다. 여기서 라이브러리를 가져오면 첫 화면이 편집기(three)까지 받는다.
  */
 export const DEMO_NS = 'demo';
 
