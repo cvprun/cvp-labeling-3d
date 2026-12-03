@@ -142,6 +142,18 @@
   "config": {
     "devPort": 48913,
     "previewPort": 48923,
-    "smokeChunkSizeWarningLimit": 1200
+    "smokeChunkSizeWarningLimit": 1200,
+    "demoChunks": {
+      "three": [
+        "three/build"
+      ],
+      "three-addons": [
+        "three/examples"
+      ],
+      "dnd-kit": [
+        "@dnd-kit"
+      ]
+    },
+    "demoChunkSizeWarningLimit": 750
   }
 }

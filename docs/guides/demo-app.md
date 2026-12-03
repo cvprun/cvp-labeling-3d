@@ -94,10 +94,12 @@ ESLint `no-restricted-imports` 가 편집 중에 알리고, `src/boundary.test.t
 ## 덩어리
 
 첫 화면(빈 화면 · 샘플 목록)은 React 와 데모 코드(~200 kB)만 받는다. 편집기 화면 · three · dnd-kit 은 처음 샘플을
-열 때 받는다. 그래서 첫 화면이 읽는 모듈(`demo/i18n/` 등)은 라이브러리를 가져오지 않는다. `vite.config.ts` 의
-`codeSplitting.groups` 는 React 를 먼저 떼어 내고(그러지 않으면 뒤 그룹이 React 를 끌어간다) three 본체
-(`three/build`) · 로더와 컨트롤(`three/examples`) · dnd-kit 을 따로 둔다. three 본체(~715 kB)와 편집기 화면
-(~660 kB)이 500 kB 를 넘으므로 `chunkSizeWarningLimit` 을 labeling.cvp.run 과 같은 750 으로 둔다.
+열 때 받는다. 그래서 첫 화면이 읽는 모듈(`demo/i18n/` 등)은 라이브러리를 가져오지 않는다. 덩어리 나누기는
+`package.json` 의 `config.demoChunks` 에 둔다(`vite.config.ts` 는 세 저장소에서 같은 파일이고
+`scripts/package-info.mjs` 가 이 값을 `codeSplitting.groups` 로 바꾼다). React 를 먼저 떼어 내고(그러지 않으면 뒤
+그룹이 React 를 끌어간다) three 본체(`three/build`) · 로더와 컨트롤(`three/examples`) · dnd-kit 을 따로 둔다. three
+본체(~715 kB)와 편집기 화면(~660 kB)이 500 kB 를 넘으므로 `config.demoChunkSizeWarningLimit` 을 labeling.cvp.run 과
+같은 750 으로 둔다.
 
 ## 부수 효과
 
