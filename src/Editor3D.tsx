@@ -72,8 +72,9 @@ import {Tabs, TabsContent, TabsList, TabsTrigger} from '@/ui/tabs';
 import {
   dimensionPlacementStep,
   guideHelp,
-  TOOL_DEFS,
+  toolDefsFor,
   toolForShortcut,
+  type ToolFeatures,
 } from '@/constants/tools';
 import {
   DEFAULT_CLASS_GEOMETRY,
@@ -97,6 +98,7 @@ import {
   useDeleteSampleTexture,
   useDeleteSampleThumbnail,
   useFetchAnnotations,
+  useHostFeatures,
   useHostFunctions,
   useKeypointPresets,
   usePrefetchNeighbor,
@@ -116,6 +118,7 @@ import {
   useUpdateClass,
   useUpdateIssueStatus,
   useUpdateSample,
+  useUpdateSampleStatus,
   useUpdateTagMeta,
   useUploadSampleOctree,
   useUploadSampleTexture,
@@ -210,8 +213,16 @@ const SIDEBAR_WIDTH_STORAGE_KEY = 'cvp.annotate.sidebarWidth';
 
 // 사이드바 탭 시인성 단계(@container/tabs 기준): 아이콘은 항상 남기고, 라벨을
 // 붙일 폭이 없으면 라벨만 감춘다(이름은 hover 시 title 툴팁으로 보인다).
-// 상단 탭은 5개다(속성은 오브젝트 목록의 행별 접이식 패널로, 3D의 치수·가이드는
-// 오브젝트 탭의, 텍스처는 샘플 탭의 서브탭으로 들어간다).
+// 상단 탭은 4 ~ 5개다(속성은 오브젝트 목록의 행별 접이식 패널로, 3D의 치수·가이드는
+// 오브젝트 탭의, 텍스처는 샘플 탭의 서브탭으로 들어간다). 이슈 탭과 샘플 탭의 태그 ·
+// 썸네일 서브탭은 host 의 선택 묶음이 있을 때만 있다.
+// Tailwind 가 찾도록 클래스 이름을 통째로 적는다.
+const GRID_COLS: Record<number, string> = {
+  2: 'grid-cols-2',
+  3: 'grid-cols-3',
+  4: 'grid-cols-4',
+  5: 'grid-cols-5',
+};
 const TAB_ICON_CLASS = 'h-3.5 w-3.5 shrink-0';
 const TAB_LABEL_CLASS = 'hidden min-w-0 truncate @[28rem]/tabs:inline';
 // 서브탭은 상위 탭보다 개수가 적어 폭에 여유가 있으므로 항상 아이콘+텍스트로 둔다.
@@ -365,8 +376,8 @@ export interface Editor3DProps {
   onOpenSample: (sampleId: string) => void;
   /** 편집기를 떠나 샘플 목록으로 간다. */
   onBack: () => void;
-  /** 키포인트 프리셋 관리 화면으로 간다. */
-  onOpenKeypointPresets: () => void;
+  /** 키포인트 프리셋 관리 화면으로 간다. 주지 않으면 클래스 대화상자에 관리 링크가 없다. */
+  onOpenKeypointPresets?: () => void;
 }
 
 /**
@@ -510,7 +521,13 @@ export default function Editor3D({
   const [sidebarTab, setSidebarTab] = useState('objects');
   // The Objects and Sample tabs group several panels into sub-tabs.
   const [objectsSubtab, setObjectsSubtab] = useState('objects');
-  const [sampleSubtab, setSampleSubtab] = useState('tags');
+  // host 의 선택 묶음(이슈 · 태그 · 작업 상태 · 썸네일). 없는 묶음의 화면은 그리지 않는다.
+  const features = useHostFeatures();
+  const toolFeatures = useMemo<ToolFeatures>(
+    () => ({issues: features.issues}),
+    [features.issues]
+  );
+  const [sampleSubtab, setSampleSubtab] = useState(features.tags ? 'tags' : 'texture');
   // Issues (review comments) tab + comment-tool draft pin.
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
   const [commentDraft, setCommentDraft] = useState<CommentDraft3D | null>(null);
@@ -661,6 +678,9 @@ export default function Editor3D({
   const deleteIssueMutation = useDeleteIssue();
   const replaceMutation = useReplaceAnnotations();
   const updateSampleMutation = useUpdateSample(sampleId);
+  const updateStatusMutation = useUpdateSampleStatus(sampleId);
+  // 작업 상태 묶음이 없으면 상태를 건드리지 않는다.
+  const hasSampleStatus = features.sampleStatus;
   const uploadTextureMutation = useUploadSampleTexture();
   const deleteTextureMutation = useDeleteSampleTexture();
   const uploadThumbnailMutation = useUploadSampleThumbnail();
@@ -1465,8 +1485,8 @@ export default function Editor3D({
   }, [sampleId, writable, collectSaveItems, replaceMutation, markSaved, saveErrorKind]);
 
   const handleStatusChange = useCallback(
-    (status: SampleStatus) => updateSampleMutation.mutate({status}),
-    [updateSampleMutation]
+    (status: SampleStatus) => updateStatusMutation.mutate({status}),
+    [updateStatusMutation]
   );
 
   // --- CAD dimensions --------------------------------------------------------
@@ -1618,16 +1638,16 @@ export default function Editor3D({
   // First edit on an untouched sample advances its status to in_progress (once).
   const statusBumpedRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!sampleId || !sample) return;
+    if (!hasSampleStatus || !sampleId || !sample) return;
     if (
       isDirty &&
       sample.status === 'unlabeled' &&
       statusBumpedRef.current !== sampleId
     ) {
       statusBumpedRef.current = sampleId;
-      updateSampleMutation.mutate({status: 'in_progress'});
+      updateStatusMutation.mutate({status: 'in_progress'});
     }
-  }, [isDirty, sample, sampleId, updateSampleMutation]);
+  }, [hasSampleStatus, isDirty, sample, sampleId, updateStatusMutation]);
 
   // Switch tools from the toolbar or keyboard. Picking a geometry tool with no
   // matching class opens the quick add-class flow (geometry locked); otherwise
@@ -1847,7 +1867,7 @@ export default function Editor3D({
         return;
       }
       // Comment visibility toggle on Shift+C — plain C selects the comment tool.
-      if (e.shiftKey && e.key.toLowerCase() === 'c') {
+      if (toolFeatures.issues && e.shiftKey && e.key.toLowerCase() === 'c') {
         e.preventDefault();
         setShowComments(!showComments);
         return;
@@ -1933,7 +1953,7 @@ export default function Editor3D({
       // toggles handled above.
       const toolForKey =
         !isMeta && !e.altKey && !e.shiftKey && /^[a-z]$/i.test(e.key)
-          ? toolForShortcut(e.key)
+          ? toolForShortcut(e.key, toolFeatures)
           : undefined;
       if (toolForKey) {
         e.preventDefault();
@@ -2026,6 +2046,7 @@ export default function Editor3D({
     showLabels,
     setShowComments,
     showComments,
+    toolFeatures,
     annotations,
     activeTool,
     setShowGrid,
@@ -2390,7 +2411,7 @@ export default function Editor3D({
   // and tools with no compatible class get no menu.
   const toolClassOptions = useMemo(() => {
     const map: Partial<Record<EditorTool, ToolClassOption[]>> = {};
-    for (const {tool} of TOOL_DEFS) {
+    for (const {tool} of toolDefsFor(toolFeatures)) {
       const geom =
         tool === 'segment-lasso' || tool === 'segment-rect'
           ? 'point_segmentation'
@@ -2410,7 +2431,7 @@ export default function Editor3D({
       }));
     }
     return map;
-  }, [classes]);
+  }, [classes, toolFeatures]);
 
   // Right-click class pick on a tool button: arm that class and switch to the
   // tool in one gesture. Mirrors handleToolChange's segmentation side effects.
@@ -2431,15 +2452,17 @@ export default function Editor3D({
   // Geometry tools with no class for their shape — rendered dimmed; clicking one
   // opens the quick add-class flow above.
   const unconfiguredTools = useMemo<EditorTool[]>(() => {
-    return TOOL_DEFS.map(def => def.tool).filter(tool => {
-      // Segmentation tools paint with point_segmentation classes.
-      const geom =
-        tool === 'segment-lasso' || tool === 'segment-rect'
-          ? 'point_segmentation'
-          : toolGeometry(tool);
-      return geom !== null && !classes.some(c => classMatchesGeometry(c, geom));
-    });
-  }, [classes]);
+    return toolDefsFor(toolFeatures)
+      .map(def => def.tool)
+      .filter(tool => {
+        // Segmentation tools paint with point_segmentation classes.
+        const geom =
+          tool === 'segment-lasso' || tool === 'segment-rect'
+            ? 'point_segmentation'
+            : toolGeometry(tool);
+        return geom !== null && !classes.some(c => classMatchesGeometry(c, geom));
+      });
+  }, [classes, toolFeatures]);
 
   const handleQuickClassSubmit = useCallback(async () => {
     const datasetId = sample?.dataset_id;
@@ -2543,14 +2566,17 @@ export default function Editor3D({
         onUpdateVector3D={handleUpdateVector3D}
         onApplyCuboidDefaultSize={handleApplyCuboidDefaultSize}
         tagsSection={
-          <AnnotationObjectTags
-            serverAnnotationId={ann.serverId ?? null}
-            tagMetas={tagMetas}
-          />
+          features.tags ? (
+            <AnnotationObjectTags
+              serverAnnotationId={ann.serverId ?? null}
+              tagMetas={tagMetas}
+            />
+          ) : undefined
         }
       />
     ),
     [
+      features.tags,
       classes,
       updateAnnotation,
       handleUpdateCuboid,
@@ -3046,8 +3072,8 @@ export default function Editor3D({
           onNext={handleGoNext}
           showGrid={showGrid}
           onToggleGrid={handleToggleGrid}
-          status={sample.status}
-          onStatusChange={handleStatusChange}
+          status={features.sampleStatus ? sample.status : undefined}
+          onStatusChange={features.sampleStatus ? handleStatusChange : undefined}
           onShowShortcuts={() => setShortcutsOpen(true)}
           onShowRawData={handleShowRawData}
           onCloneFromPrevious={hasPrevious ? handleCloneFromPrevious : undefined}
@@ -3074,6 +3100,7 @@ export default function Editor3D({
         <EditorLockBanner reason={lockReason} />
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <ToolSidebar
+            features={toolFeatures}
             activeTool={activeTool}
             onToolChange={handleToolChange}
             unconfiguredTools={unconfiguredTools}
@@ -3168,7 +3195,7 @@ export default function Editor3D({
               onAddPolyline3D={handleAddPolyline3D}
               onAddPolygon3D={handleAddPolygon3D}
               onAddKeypoints3D={handleAddKeypoints3D}
-              issues={showComments ? issues : []}
+              issues={features.issues && showComments ? issues : []}
               selectedIssueId={selectedIssueId}
               commentDraft={commentDraft}
               isSubmittingComment={createIssueMutation.isPending}
@@ -3245,7 +3272,12 @@ export default function Editor3D({
                 쿼리로 넓을 땐 아이콘+텍스트, 좁으면 텍스트만, 더 좁으면 아이콘만
                 남기고(hover 시 title 툴팁) 접근성 이름은 aria-label로 유지한다. */}
               {/* 속성은 오브젝트 탭 하단에 상주하므로 전용 속성 탭이 없다. */}
-              <TabsList className="m-2 grid h-9 w-auto grid-cols-5">
+              <TabsList
+                className={cn(
+                  'm-2 grid h-9 w-auto',
+                  GRID_COLS[4 + Number(features.issues)]
+                )}
+              >
                 <TabsTrigger
                   value="objects"
                   aria-label={t('annotate.tabs.objects')}
@@ -3275,18 +3307,20 @@ export default function Editor3D({
                   <FileBox className={TAB_ICON_CLASS} />
                   <span className={TAB_LABEL_CLASS}>{t('annotate.tabs.sample')}</span>
                 </TabsTrigger>
-                <TabsTrigger
-                  value="issues"
-                  aria-label={t('annotate.tabs.issues')}
-                  title={t('annotate.tabs.issues')}
-                  className="relative min-w-0 gap-1 px-1 text-xs"
-                >
-                  <MessagesSquare className={TAB_ICON_CLASS} />
-                  <span className={TAB_LABEL_CLASS}>{t('annotate.tabs.issues')}</span>
-                  {issues.some(i => i.status === 'open') && (
-                    <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-amber-500" />
-                  )}
-                </TabsTrigger>
+                {features.issues && (
+                  <TabsTrigger
+                    value="issues"
+                    aria-label={t('annotate.tabs.issues')}
+                    title={t('annotate.tabs.issues')}
+                    className="relative min-w-0 gap-1 px-1 text-xs"
+                  >
+                    <MessagesSquare className={TAB_ICON_CLASS} />
+                    <span className={TAB_LABEL_CLASS}>{t('annotate.tabs.issues')}</span>
+                    {issues.some(i => i.status === 'open') && (
+                      <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-amber-500" />
+                    )}
+                  </TabsTrigger>
+                )}
                 <TabsTrigger
                   value="settings"
                   aria-label={t('annotate.tabs.settings')}
@@ -3414,18 +3448,27 @@ export default function Editor3D({
                     onValueChange={setSampleSubtab}
                     className="flex min-h-0 flex-1 flex-col gap-0"
                   >
-                    <TabsList className={cn(SUBTAB_LIST_CLASS, 'grid-cols-4')}>
-                      <TabsTrigger
-                        value="tags"
-                        aria-label={t('annotate.tabs.tags')}
-                        title={t('annotate.tabs.tags')}
-                        className={SUBTAB_TRIGGER_CLASS}
-                      >
-                        <Tags className={SUBTAB_ICON_CLASS} />
-                        <span className={SUBTAB_LABEL_CLASS}>
-                          {t('annotate.tabs.tags')}
-                        </span>
-                      </TabsTrigger>
+                    <TabsList
+                      className={cn(
+                        SUBTAB_LIST_CLASS,
+                        GRID_COLS[
+                          2 + Number(features.tags) + Number(features.thumbnail)
+                        ]
+                      )}
+                    >
+                      {features.tags && (
+                        <TabsTrigger
+                          value="tags"
+                          aria-label={t('annotate.tabs.tags')}
+                          title={t('annotate.tabs.tags')}
+                          className={SUBTAB_TRIGGER_CLASS}
+                        >
+                          <Tags className={SUBTAB_ICON_CLASS} />
+                          <span className={SUBTAB_LABEL_CLASS}>
+                            {t('annotate.tabs.tags')}
+                          </span>
+                        </TabsTrigger>
+                      )}
                       <TabsTrigger
                         value="texture"
                         aria-label={t('annotate.tabs.texture')}
@@ -3437,17 +3480,19 @@ export default function Editor3D({
                           {t('annotate.tabs.texture')}
                         </span>
                       </TabsTrigger>
-                      <TabsTrigger
-                        value="thumbnail"
-                        aria-label={t('annotate.tabs.thumbnail')}
-                        title={t('annotate.tabs.thumbnail')}
-                        className={SUBTAB_TRIGGER_CLASS}
-                      >
-                        <Camera className={SUBTAB_ICON_CLASS} />
-                        <span className={SUBTAB_LABEL_CLASS}>
-                          {t('annotate.tabs.thumbnail')}
-                        </span>
-                      </TabsTrigger>
+                      {features.thumbnail && (
+                        <TabsTrigger
+                          value="thumbnail"
+                          aria-label={t('annotate.tabs.thumbnail')}
+                          title={t('annotate.tabs.thumbnail')}
+                          className={SUBTAB_TRIGGER_CLASS}
+                        >
+                          <Camera className={SUBTAB_ICON_CLASS} />
+                          <span className={SUBTAB_LABEL_CLASS}>
+                            {t('annotate.tabs.thumbnail')}
+                          </span>
+                        </TabsTrigger>
+                      )}
                       <TabsTrigger
                         value="octree"
                         aria-label={t('annotate.tabs.octree')}
@@ -3461,9 +3506,11 @@ export default function Editor3D({
                       </TabsTrigger>
                     </TabsList>
                     <div className="min-h-0 flex-1 overflow-y-auto">
-                      <TabsContent value="tags" className="mt-0">
-                        {tagsPanelNode}
-                      </TabsContent>
+                      {features.tags && (
+                        <TabsContent value="tags" className="mt-0">
+                          {tagsPanelNode}
+                        </TabsContent>
+                      )}
                       <TabsContent value="texture" className="mt-0">
                         <TexturePanel
                           textureUrl={textureUrl}
@@ -3484,15 +3531,17 @@ export default function Editor3D({
                           onStartUvReg={handleOpenUvReg}
                         />
                       </TabsContent>
-                      <TabsContent value="thumbnail" className="mt-0">
-                        <ThumbnailPanel
-                          thumbnail={sample}
-                          capturing={isCapturingSnapshot}
-                          deleting={deleteThumbnailMutation.isPending}
-                          onCapture={() => void handleCaptureSnapshot()}
-                          onDelete={() => void handleDeleteThumbnail()}
-                        />
-                      </TabsContent>
+                      {features.thumbnail && (
+                        <TabsContent value="thumbnail" className="mt-0">
+                          <ThumbnailPanel
+                            thumbnail={sample}
+                            capturing={isCapturingSnapshot}
+                            deleting={deleteThumbnailMutation.isPending}
+                            onCapture={() => void handleCaptureSnapshot()}
+                            onDelete={() => void handleDeleteThumbnail()}
+                          />
+                        </TabsContent>
+                      )}
                       <TabsContent value="octree" className="mt-0">
                         <OctreePanel
                           info={
@@ -3532,19 +3581,24 @@ export default function Editor3D({
                   </Tabs>
                 </TabsContent>
 
-                <TabsContent value="issues" className="mt-0 h-full">
-                  <IssuesPanel
-                    issues={issues}
-                    selectedIssueId={selectedIssueId}
-                    currentUserId={currentUserId}
-                    onSelectIssue={handleSelectIssue}
-                    onSetStatus={handleSetIssueStatus}
-                    onDeleteIssue={handleDeleteIssue}
-                  />
-                </TabsContent>
+                {features.issues && (
+                  <TabsContent value="issues" className="mt-0 h-full">
+                    <IssuesPanel
+                      issues={issues}
+                      selectedIssueId={selectedIssueId}
+                      currentUserId={currentUserId}
+                      onSelectIssue={handleSelectIssue}
+                      onSetStatus={handleSetIssueStatus}
+                      onDeleteIssue={handleDeleteIssue}
+                    />
+                  </TabsContent>
+                )}
 
                 <TabsContent value="settings" className="mt-0">
-                  <DisplaySettingsPanel pointCloud={pcDisplayControls} />
+                  <DisplaySettingsPanel
+                    pointCloud={pcDisplayControls}
+                    showCommentsToggle={features.issues}
+                  />
                 </TabsContent>
               </div>
             </Tabs>
@@ -3701,18 +3755,24 @@ export default function Editor3D({
           isSubmitting={createClassMutation.isPending || updateClassMutation.isPending}
         />
 
-        <TagMetaEditorDialog
-          open={tagMetaOpen}
-          onOpenChange={setTagMetaOpen}
-          mode={tagMetaMode}
-          initial={editingTagMeta}
-          onSubmit={handleTagMetaSubmit}
-          isSubmitting={
-            createTagMetaMutation.isPending || updateTagMetaMutation.isPending
-          }
-        />
+        {features.tags && (
+          <TagMetaEditorDialog
+            open={tagMetaOpen}
+            onOpenChange={setTagMetaOpen}
+            mode={tagMetaMode}
+            initial={editingTagMeta}
+            onSubmit={handleTagMetaSubmit}
+            isSubmitting={
+              createTagMetaMutation.isPending || updateTagMetaMutation.isPending
+            }
+          />
+        )}
 
-        <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        <ShortcutsDialog
+          open={shortcutsOpen}
+          onOpenChange={setShortcutsOpen}
+          features={toolFeatures}
+        />
         <RawDataDialog
           open={rawDataOpen}
           onOpenChange={setRawDataOpen}

@@ -4,7 +4,12 @@ import {Search} from 'lucide-react';
 
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from '@/ui/dialog';
 import {Input} from '@/ui/input';
-import {shortcutGroups, type HelpRow} from '@/constants/tools';
+import {
+  ALL_TOOL_FEATURES,
+  shortcutGroups,
+  type HelpRow,
+  type ToolFeatures,
+} from '@/constants/tools';
 import {useEditorI18n} from '@/i18n/useEditorI18n';
 
 import HelpRowList from '@/components/ToolHelp';
@@ -12,19 +17,25 @@ import HelpRowList from '@/components/ToolHelp';
 interface ShortcutsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** host 의 선택 묶음. 없는 묶음의 도구 · 단축키 줄은 빠진다. */
+  features?: ToolFeatures;
 }
 
 /**
  * Full keyboard-shortcut reference, grouped by interaction and searchable. Only
  * the point-cloud editor's tools and shortcuts are listed.
  */
-function ShortcutsDialog({open, onOpenChange}: ShortcutsDialogProps) {
+function ShortcutsDialog({
+  open,
+  onOpenChange,
+  features = ALL_TOOL_FEATURES,
+}: ShortcutsDialogProps) {
   const {t} = useEditorI18n();
   const [query, setQuery] = useState('');
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return shortcutGroups()
+    return shortcutGroups(features)
       .map(group => {
         const rows: HelpRow[] = group.rows
           .map(r => ({label: r.label, badges: r.keys}))
@@ -40,7 +51,7 @@ function ShortcutsDialog({open, onOpenChange}: ShortcutsDialogProps) {
         return {titleKey: group.titleKey, rows};
       })
       .filter(g => g.rows.length > 0);
-  }, [query, t]);
+  }, [query, t, features]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

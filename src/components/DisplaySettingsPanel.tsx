@@ -324,6 +324,8 @@ function SegmentedRow<T extends string>({
 interface DisplaySettingsPanelProps {
   /** Point cloud view controls the editor owns (camera, visibility, slice). */
   pointCloud: PointCloudDisplayControls;
+  /** "코멘트 보기" 줄. 코멘트는 host 의 이슈 묶음이 있을 때만 있다. */
+  showCommentsToggle?: boolean;
 }
 
 /**
@@ -332,7 +334,10 @@ interface DisplaySettingsPanelProps {
  * Subscribes to the editor store directly; point cloud extras arrive via the
  * `pointCloud` prop. The enclosing tab panel owns the scroll.
  */
-function DisplaySettingsPanel({pointCloud}: DisplaySettingsPanelProps) {
+function DisplaySettingsPanel({
+  pointCloud,
+  showCommentsToggle = true,
+}: DisplaySettingsPanelProps) {
   const {t} = useEditorI18n();
   const objectOpacity = useAnnotationEditor(s => s.objectOpacity);
   const showLabels = useAnnotationEditor(s => s.showLabels);
@@ -420,12 +425,14 @@ function DisplaySettingsPanel({pointCloud}: DisplaySettingsPanelProps) {
           ]}
           onChange={setLabelTextMode}
         />
-        <ToggleRow
-          label={t('annotate.display.comments')}
-          hint={t('annotate.display.commentsHint')}
-          checked={showComments}
-          onCheckedChange={setShowComments}
-        />
+        {showCommentsToggle && (
+          <ToggleRow
+            label={t('annotate.display.comments')}
+            hint={t('annotate.display.commentsHint')}
+            checked={showComments}
+            onCheckedChange={setShowComments}
+          />
+        )}
       </SettingsSection>
 
       <SettingsSection icon={Video} title={t('annotate.display.sections.camera')}>

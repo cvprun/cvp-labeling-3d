@@ -6,6 +6,7 @@ import {
   shortcutGroups,
   TOOL_DEF_MAP,
   TOOL_DEFS,
+  toolDefsFor,
   toolForShortcut,
 } from '@/constants/tools';
 
@@ -20,6 +21,17 @@ describe('annotationTools', () => {
   it('puts the comment tool last', () => {
     expect(TOOL_DEFS.at(-1)?.tool).toBe('comment');
     expect(toolForShortcut('c')).toBe('comment');
+  });
+
+  it('drops the comment tool and its shortcuts without the issues feature', () => {
+    const features = {issues: false};
+    expect(toolDefsFor(features).map(def => def.tool)).not.toContain('comment');
+    expect(toolDefsFor(features)).toHaveLength(TOOL_DEFS.length - 1);
+    expect(toolForShortcut('c', features)).toBeUndefined();
+    const labels = shortcutGroups(features).flatMap(g => g.rows.map(r => r.label));
+    expect(labels).not.toContain('annotate.tools.comment');
+    expect(labels).not.toContain('annotate.help.toggleComments');
+    expect(labels).toContain('annotate.help.toggleGrid');
   });
 
   // 클라우드 · 에이전트 분할(매직 완드)은 옮기지 않았다. W 는 어느 도구에도 묶이지 않는다.

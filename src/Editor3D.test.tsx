@@ -7,7 +7,7 @@ import {createFakeHost, renderWithHost} from '@/host/testing';
 import Editor3D from '@/Editor3D';
 import {useAnnotationEditor} from '@/store/annotation-editor';
 import type {ReplaceAnnotationsItem} from '@/types/annotation';
-import type {AnnotationRow, ClassDef, Sample} from '@/types/dataset';
+import type {AnnotationRow, ClassDef, CuboidGeometry, Sample} from '@/types/dataset';
 
 global.URL.createObjectURL = vi.fn(() => 'blob:mock');
 global.URL.revokeObjectURL = vi.fn();
@@ -371,6 +371,167 @@ describe('Editor3D', () => {
       'annotate.tabs.thumbnail',
       'annotate.tabs.octree',
     ]);
+  });
+
+  describe('host feature bundles', () => {
+    const UNLABELED_QUERY = {
+      data: {...SAMPLE, status: 'unlabeled'} as Sample,
+      isLoading: false,
+    };
+
+    function topTabs() {
+      return within(screen.getAllByRole('tablist')[0])
+        .getAllByRole('tab')
+        .map(tab => tab.getAttribute('aria-label'));
+    }
+
+    async function sampleSubtabs(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(screen.getByRole('tab', {name: 'annotate.tabs.sample'}));
+      return within(screen.getAllByRole('tablist')[1])
+        .getAllByRole('tab')
+        .map(tab => tab.getAttribute('aria-label'));
+    }
+
+    function pressLabelHotkey() {
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: '1'}));
+      });
+    }
+
+    it('hides the issue tab, comment tool and comment toggle without the issues bundle', async () => {
+      const user = userEvent.setup();
+      await renderReady(makeHost({issues: undefined}));
+      expect(topTabs()).toEqual([
+        'annotate.tabs.objects',
+        'annotate.tabs.classes',
+        'annotate.tabs.sample',
+        'annotate.tabs.settings',
+      ]);
+      expect(
+        screen.queryByRole('button', {name: 'annotate.tools.comment (C)'})
+      ).not.toBeInTheDocument();
+      // C 는 코멘트 도구를 고르지 않는다.
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', {key: 'c'}));
+      });
+      expect(useAnnotationEditor.getState().activeTool).not.toBe('comment');
+      await user.click(screen.getByRole('tab', {name: 'annotate.tabs.settings'}));
+      expect(screen.queryByText('annotate.display.comments')).not.toBeInTheDocument();
+    });
+
+    it('hides the tag subtab without the tags bundle and opens the texture subtab', async () => {
+      const user = userEvent.setup();
+      await renderReady(makeHost({tags: undefined}));
+      expect(await sampleSubtabs(user)).toEqual([
+        'annotate.tabs.texture',
+        'annotate.tabs.thumbnail',
+        'annotate.tabs.octree',
+      ]);
+      expect(screen.getByRole('tab', {name: 'annotate.tabs.texture'})).toHaveAttribute(
+        'data-state',
+        'active'
+      );
+    });
+
+    it('hides the thumbnail subtab without the thumbnail bundle', async () => {
+      const user = userEvent.setup();
+      await renderReady(makeHost({thumbnail: undefined}));
+      expect(await sampleSubtabs(user)).toEqual([
+        'annotate.tabs.tags',
+        'annotate.tabs.texture',
+        'annotate.tabs.octree',
+      ]);
+    });
+
+    it('shows the status buttons and marks the first edit in progress with the bundle', async () => {
+      h.classes.data = [makeClass({id: 'l1', name: 'cat', hotkey: '1'})];
+      const mutate = vi.fn();
+      await renderReady(
+        makeHost({
+          useSample: () => UNLABELED_QUERY,
+          sampleStatus: {
+            useUpdateSampleStatus: () => ({
+              mutate,
+              mutateAsync: vi.fn(),
+              isPending: false,
+            }),
+          },
+        })
+      );
+      expect(
+        screen.getByRole('radiogroup', {name: 'sampleGallery.tableStatus'})
+      ).toBeInTheDocument();
+      pressLabelHotkey();
+      await waitFor(() => expect(mutate).toHaveBeenCalledWith({status: 'in_progress'}));
+    });
+
+    it('hides the status buttons and leaves the status alone without the bundle', async () => {
+      h.classes.data = [makeClass({id: 'l1', name: 'cat', hotkey: '1'})];
+      const update = vi.fn();
+      await renderReady(
+        makeHost({
+          useSample: () => UNLABELED_QUERY,
+          useUpdateSample: () => ({
+            mutate: update,
+            mutateAsync: update,
+            isPending: false,
+          }),
+          sampleStatus: undefined,
+        })
+      );
+      expect(
+        screen.queryByRole('radiogroup', {name: 'sampleGallery.tableStatus'})
+      ).not.toBeInTheDocument();
+      pressLabelHotkey();
+      expect(labelAnnotations()).toHaveLength(1);
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it('saves a cuboid with every bundle missing', async () => {
+      h.classes.data = [
+        makeClass({id: 'class-box', name: 'car', geometry_type: 'cuboid'}),
+      ];
+      const replace = vi.fn(
+        (vars: {sampleId: string; items: ReplaceAnnotationsItem[]}) =>
+          Promise.resolve(vars.items.map((_, i) => row({id: `saved-${i}`})))
+      );
+      await renderReady(
+        makeHost({
+          useSample: () => UNLABELED_QUERY,
+          issues: undefined,
+          tags: undefined,
+          sampleStatus: undefined,
+          thumbnail: undefined,
+          useReplaceAnnotations: () => ({
+            mutate: () => {},
+            mutateAsync: replace,
+            isPending: false,
+          }),
+        })
+      );
+      const geometry: CuboidGeometry = {
+        position: [1, 2, 3],
+        dimensions: [4, 5, 6],
+        rotation: [0, 0, 0],
+      };
+      act(() => {
+        useAnnotationEditor
+          .getState()
+          .addAnnotation({classId: 'class-box', geometryType: 'cuboid', geometry});
+      });
+      await userEvent.keyboard('{Control>}s{/Control}');
+      await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+      expect(replace.mock.calls[0][0]).toMatchObject({
+        sampleId: 'sample-1',
+        items: [
+          expect.objectContaining({
+            classId: 'class-box',
+            geometryType: 'cuboid',
+            geometry,
+          }),
+        ],
+      });
+    });
   });
 
   describe('classification labels', () => {

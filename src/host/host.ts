@@ -104,6 +104,72 @@ export interface ThumbnailTarget {
   updated_at: string;
 }
 
+/**
+ * 선택 묶음(docs/guides/host-port.md "선택 묶음"). 묶음을 주면 그 기능을 그리고, 빼면 화면에서 감춘다. 묶음이
+ * 없을 때 편집기의 훅은 빈 목록 · 아무 일도 하지 않는 변경을 돌려준다.
+ */
+
+/** 이슈 · 코멘트: 코멘트 도구 · 이슈 탭 · 장면의 이슈 표시 · 코멘트 입력. */
+export interface Editor3DIssuesFeature {
+  useSampleIssues(sampleId: string | undefined): HostQuery<Issue[]>;
+  useIssueComments(issueId: string | undefined): HostQuery<IssueComment[]>;
+  useCreateIssue(): HostMutation<
+    {
+      sampleId: string;
+      posX: number;
+      posY: number;
+      body: string;
+      frameIndex?: number | null;
+      posZ?: number | null;
+    },
+    Issue | null
+  >;
+  useUpdateIssueStatus(): HostMutation<{issueId: string; status: IssueStatus}>;
+  useDeleteIssue(): HostMutation<{issueId: string}>;
+  useAddIssueComment(): HostMutation<{issueId: string; body: string}>;
+  useDeleteIssueComment(): HostMutation<{issueCommentId: string}>;
+}
+
+/** 태그: 태그 탭 · 객체 속성의 태그 칸 · 태그 정의 대화상자. */
+export interface Editor3DTagsFeature {
+  useTagMetas(datasetId: string | undefined): HostQuery<TagMeta[]>;
+  useCreateTagMeta(): HostMutation<TagMetaInput & {datasetId: string; name: string}>;
+  useUpdateTagMeta(tagMetaId: string | undefined): HostMutation<TagMetaInput>;
+  useSampleTags(sampleId: string | undefined): HostQuery<SampleTag[]>;
+  useUpsertSampleTag(): HostMutation<{
+    sampleId: string;
+    tagMetaId: string;
+    value?: string | null;
+    frameIndex?: number | null;
+    frameEnd?: number | null;
+  }>;
+  useRemoveSampleTag(): HostMutation<string>;
+  useAnnotationTags(annotationId: string | undefined): HostQuery<AnnotationTag[]>;
+  useUpsertAnnotationTag(): HostMutation<{
+    annotationId: string;
+    tagMetaId: string;
+    value?: string | null;
+  }>;
+  useRemoveAnnotationTag(): HostMutation<string>;
+}
+
+/** 샘플 작업 상태: 머리줄의 상태 단추와, 처음 고칠 때 `in_progress` 로 바꾸는 동작. */
+export interface Editor3DSampleStatusFeature {
+  useUpdateSampleStatus(
+    sampleId: string | undefined
+  ): HostMutation<{status: SampleStatus}>;
+}
+
+/** 썸네일: 설정 탭의 썸네일 패널(지금 보이는 장면을 샘플 썸네일로 찍고 지운다). */
+export interface Editor3DThumbnailFeature {
+  useUploadSampleThumbnail(): HostMutation<{
+    datasetId: string;
+    sampleId: string;
+    blob: Blob;
+  }>;
+  useDeleteSampleThumbnail(): HostMutation<{datasetId: string; sampleId: string}>;
+}
+
 export interface Editor3DHost {
   // 샘플 · 라벨
   useSample(sampleId: string | undefined): HostQuery<Sample>;
@@ -113,9 +179,9 @@ export interface Editor3DHost {
     {sampleId: string; items: ReplaceAnnotationsItem[]},
     AnnotationRow[]
   >;
+  /** 샘플 행 고치기. 편집기는 텍스처 정합(`metadata`)을 저장할 때 쓴다. 작업 상태는 `sampleStatus` 묶음이다. */
   useUpdateSample(sampleId: string | undefined): HostMutation<{
     name?: string;
-    status?: SampleStatus;
     metadata?: Record<string, unknown>;
   }>;
   useWritable(datasetId: string | undefined): {
@@ -137,47 +203,7 @@ export interface Editor3DHost {
   ): HostQuery<Partial<Record<string, number>>>;
   useKeypointPresets(projectId: string | undefined): HostQuery<KeypointPreset[]>;
 
-  // 태그
-  useTagMetas(datasetId: string | undefined): HostQuery<TagMeta[]>;
-  useCreateTagMeta(): HostMutation<TagMetaInput & {datasetId: string; name: string}>;
-  useUpdateTagMeta(tagMetaId: string | undefined): HostMutation<TagMetaInput>;
-  useSampleTags(sampleId: string | undefined): HostQuery<SampleTag[]>;
-  useUpsertSampleTag(): HostMutation<{
-    sampleId: string;
-    tagMetaId: string;
-    value?: string | null;
-    frameIndex?: number | null;
-    frameEnd?: number | null;
-  }>;
-  useRemoveSampleTag(): HostMutation<string>;
-  useAnnotationTags(annotationId: string | undefined): HostQuery<AnnotationTag[]>;
-  useUpsertAnnotationTag(): HostMutation<{
-    annotationId: string;
-    tagMetaId: string;
-    value?: string | null;
-  }>;
-  useRemoveAnnotationTag(): HostMutation<string>;
-
-  // 이슈
-  useSampleIssues(sampleId: string | undefined): HostQuery<Issue[]>;
-  useIssueComments(issueId: string | undefined): HostQuery<IssueComment[]>;
-  useCreateIssue(): HostMutation<
-    {
-      sampleId: string;
-      posX: number;
-      posY: number;
-      body: string;
-      frameIndex?: number | null;
-      posZ?: number | null;
-    },
-    Issue | null
-  >;
-  useUpdateIssueStatus(): HostMutation<{issueId: string; status: IssueStatus}>;
-  useDeleteIssue(): HostMutation<{issueId: string}>;
-  useAddIssueComment(): HostMutation<{issueId: string; body: string}>;
-  useDeleteIssueComment(): HostMutation<{issueCommentId: string}>;
-
-  // 치수 · 가이드 · 텍스처 · 썸네일 · 옥트리
+  // 치수 · 가이드 · 텍스처 · 옥트리
   useSampleDimensions(sampleId: string | undefined): HostQuery<Dimension[]>;
   useReplaceSampleDimensions(): HostMutation<
     {
@@ -200,12 +226,6 @@ export interface Editor3DHost {
     signal?: AbortSignal;
   }>;
   useDeleteSampleTexture(): HostMutation<{datasetId: string; sampleId: string}>;
-  useUploadSampleThumbnail(): HostMutation<{
-    datasetId: string;
-    sampleId: string;
-    blob: Blob;
-  }>;
-  useDeleteSampleThumbnail(): HostMutation<{datasetId: string; sampleId: string}>;
   useUploadSampleOctree(): HostMutation<{
     datasetId: string;
     sampleId: string;
@@ -240,4 +260,10 @@ export interface Editor3DHost {
   // 오류
   saveErrorKind(error: unknown): SaveErrorKind;
   errorText(error: unknown): string;
+
+  // 선택 묶음
+  issues?: Editor3DIssuesFeature;
+  tags?: Editor3DTagsFeature;
+  sampleStatus?: Editor3DSampleStatusFeature;
+  thumbnail?: Editor3DThumbnailFeature;
 }

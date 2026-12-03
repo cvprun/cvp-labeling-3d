@@ -190,15 +190,45 @@ export const TOOL_DEFS: readonly ToolDef[] = [
   },
 ] as const;
 
+/**
+ * host 의 선택 묶음 가운데 도구를 가진 것(docs/guides/host-port.md "선택 묶음"). 묶음이 없으면 그 도구가
+ * 도구 막대 · 단축키 · 단축키 목록에서 빠진다.
+ */
+export interface ToolFeatures {
+  issues: boolean;
+}
+
+export const ALL_TOOL_FEATURES: ToolFeatures = {issues: true};
+
+/** 묶음이 있어야 쓰는 도구. */
+const FEATURE_TOOLS: Partial<Record<EditorTool, keyof ToolFeatures>> = {
+  comment: 'issues',
+};
+
+function toolEnabled(tool: EditorTool, features: ToolFeatures): boolean {
+  const feature = FEATURE_TOOLS[tool];
+  return feature === undefined || features[feature];
+}
+
+/** 쓸 수 있는 도구(도구 막대 순서). */
+export function toolDefsFor(
+  features: ToolFeatures = ALL_TOOL_FEATURES
+): readonly ToolDef[] {
+  return TOOL_DEFS.filter(def => toolEnabled(def.tool, features));
+}
+
 /** Quick lookup by tool id. */
 export const TOOL_DEF_MAP: Record<string, ToolDef> = Object.fromEntries(
   TOOL_DEFS.map(d => [d.tool, d])
 );
 
 /** The tool a plain letter key selects, if any. */
-export function toolForShortcut(key: string): EditorTool | undefined {
+export function toolForShortcut(
+  key: string,
+  features: ToolFeatures = ALL_TOOL_FEATURES
+): EditorTool | undefined {
   const upper = key.toUpperCase();
-  return TOOL_DEFS.find(def => def.shortcut === upper)?.tool;
+  return toolDefsFor(features).find(def => def.shortcut === upper)?.tool;
 }
 
 // Shown at the bottom of every tool's help card (toolbar tooltip + overlay).
@@ -298,6 +328,8 @@ export interface ShortcutRow {
   label: string;
   /** Key tokens joined with '+', or special tokens (mouse/word). */
   keys: readonly HelpBadge[];
+  /** 이 묶음이 있을 때만 보인다. */
+  feature?: keyof ToolFeatures;
 }
 
 export interface ShortcutGroup {
@@ -307,13 +339,17 @@ export interface ShortcutGroup {
 }
 
 /** The shortcuts-dialog "Tools" group, generated from the toolbar. */
-export function toolShortcutGroup(): ShortcutGroup {
+export function toolShortcutGroup(
+  features: ToolFeatures = ALL_TOOL_FEATURES
+): ShortcutGroup {
   return {
     titleKey: 'annotate.shortcuts.cat.tools',
-    rows: TOOL_DEFS.filter(def => def.shortcut.length === 1).map(def => ({
-      label: def.labelKey,
-      keys: [`key:${def.shortcut}` as HelpBadge],
-    })),
+    rows: toolDefsFor(features)
+      .filter(def => def.shortcut.length === 1)
+      .map(def => ({
+        label: def.labelKey,
+        keys: [`key:${def.shortcut}` as HelpBadge],
+      })),
   };
 }
 
@@ -352,7 +388,11 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       {label: 'annotate.help.zoom', keys: ['wheel']},
       {label: 'annotate.help.orbitAxisLock', keys: ['drag', 'key:X/Y/Z']},
       {label: 'annotate.help.toggleGrid', keys: ['key:Shift', 'key:G']},
-      {label: 'annotate.help.toggleComments', keys: ['key:Shift', 'key:C']},
+      {
+        label: 'annotate.help.toggleComments',
+        keys: ['key:Shift', 'key:C'],
+        feature: 'issues',
+      },
     ],
   },
   {
@@ -378,6 +418,12 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
 ] as const;
 
 /** The dialog groups, tools first. */
-export function shortcutGroups(): ShortcutGroup[] {
-  return [toolShortcutGroup(), ...SHORTCUT_GROUPS];
+export function shortcutGroups(
+  features: ToolFeatures = ALL_TOOL_FEATURES
+): ShortcutGroup[] {
+  const groups = SHORTCUT_GROUPS.map(group => ({
+    ...group,
+    rows: group.rows.filter(row => row.feature === undefined || features[row.feature]),
+  }));
+  return [toolShortcutGroup(features), ...groups];
 }

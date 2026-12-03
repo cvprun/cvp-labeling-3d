@@ -22,11 +22,13 @@ import {
 import {ContextMenu, ContextMenuContent, ContextMenuTrigger} from '@/ui/context-menu';
 import {Tooltip, TooltipContent, TooltipProvider, TooltipTrigger} from '@/ui/tooltip';
 import {
+  ALL_TOOL_FEATURES,
   sceneNavFor,
-  TOOL_DEFS,
   TOOL_TIP,
+  toolDefsFor,
   toolHelpFor,
   type HelpRow,
+  type ToolFeatures,
 } from '@/constants/tools';
 import {useEditorI18n} from '@/i18n/useEditorI18n';
 import {cn} from '@/ui/cn';
@@ -99,6 +101,8 @@ interface ToolSidebarProps {
   pointCloudColorMode?: PointCloudColorView;
   pointCloudColorOptions?: PointCloudColorOption[];
   onPointCloudColorModeChange?: (mode: PointCloudColorView) => void;
+  /** host 의 선택 묶음. 없는 묶음의 도구(코멘트)는 그리지 않는다. */
+  features?: ToolFeatures;
 }
 
 function ToolSidebar({
@@ -113,6 +117,7 @@ function ToolSidebar({
   pointCloudColorMode,
   pointCloudColorOptions,
   onPointCloudColorModeChange,
+  features = ALL_TOOL_FEATURES,
 }: ToolSidebarProps) {
   const {t} = useEditorI18n();
 
@@ -123,7 +128,7 @@ function ToolSidebar({
         role="toolbar"
         aria-label={t('annotate.title')}
       >
-        {TOOL_DEFS.map(({tool, icon: Icon, labelKey, shortcut}) => {
+        {toolDefsFor(features).map(({tool, icon: Icon, labelKey, shortcut}) => {
           const isActive = activeTool === tool;
           const isUnconfigured = unconfiguredTools?.includes(tool) ?? false;
           const isDisabled = disabledTools?.includes(tool) ?? false;
