@@ -412,6 +412,7 @@
       "nodes": "Nodes",
       "points": "Points",
       "saveBeforeSwitch": "Save your changes before switching",
+      "shownPoints": "Rendered points",
       "span": "Root span",
       "streamingHint": "Samples with an octree always open via streaming — a view-only mode that downloads just the LOD nodes the view needs. Switch to full-file load for segmentation and other label editing.",
       "switchToFull": "Switch to full-file load",

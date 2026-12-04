@@ -238,6 +238,12 @@ test('builds an octree in the browser and streams it from memory', async ({page}
   await panel.getByRole('button', {name: '스트리밍 모드로 전환'}).click();
   await expect(panel.getByText('스트리밍 (LOD)')).toBeVisible();
   await expect(page.getByText('2.4K / 2.4K pts')).toBeVisible();
+  // 캔버스가 그리는 포인트 수는 전체 포인트 수와 따로 한 줄로 나온다.
+  await expect(
+    panel
+      .getByText('표시 포인트 수', {exact: true})
+      .locator('xpath=following-sibling::dd[1]')
+  ).toHaveText('2,407');
 
   await panel.getByRole('button', {name: '옥트리 삭제'}).click();
   await page.getByRole('alertdialog').getByRole('button', {name: '삭제'}).click();

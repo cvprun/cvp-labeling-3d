@@ -24,6 +24,8 @@ vi.mock('@/i18n/useEditorI18n', () => ({
 // 세그멘테이션은 시험이 정한 값을 돌려준다. 시험이 정하지 않은 손잡이는 아무것도 하지 않는다.
 const canvas = vi.hoisted(() => ({
   segments: [] as Array<{classId: string; geometry: unknown}>,
+  // 캔버스가 마지막으로 받은 props. 시험이 캔버스의 알림을 대신 보낼 때 쓴다.
+  props: {} as {onLodShownPointsChange?: (count: number | null) => void},
 }));
 vi.mock('@/components/PointCloudCanvas', async () => {
   const {forwardRef, useImperativeHandle} = await import('react');
@@ -36,7 +38,8 @@ vi.mock('@/components/PointCloudCanvas', async () => {
     } as Record<string, unknown>,
     {get: (target, key: string) => target[key] ?? (() => undefined)}
   );
-  const PointCloudCanvas = forwardRef(function PointCloudCanvas(_props, ref) {
+  const PointCloudCanvas = forwardRef(function PointCloudCanvas(props, ref) {
+    canvas.props = props;
     useImperativeHandle(ref, () => handle);
     return <div data-testid="point-cloud-canvas" />;
   });
@@ -322,6 +325,21 @@ describe('Editor3D', () => {
     expect(
       screen.getByRole('button', {name: /^annotate\.tools\.cuboid/})
     ).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('옥트리 스트리밍 중에는 캔버스가 그리는 포인트 수를 옥트리 탭에 보여준다', async () => {
+    const user = userEvent.setup();
+    await renderReady(makeHost({useSample: () => STREAMING_SAMPLE_QUERY}));
+    await user.click(screen.getByRole('tab', {name: 'annotate.tabs.sample'}));
+    await user.click(screen.getByRole('tab', {name: 'annotate.tabs.octree'}));
+
+    const label = await screen.findByText('annotate.octreeInfo.shownPoints');
+    expect(label.nextElementSibling).toHaveTextContent('—');
+    act(() => canvas.props.onLodShownPointsChange?.(1200));
+    expect(label.nextElementSibling).toHaveTextContent((1200).toLocaleString());
+    // 스트리밍 경로를 벗어나면 캔버스가 null 을 알린다.
+    act(() => canvas.props.onLodShownPointsChange?.(null));
+    expect(label.nextElementSibling).toHaveTextContent('—');
   });
 
   it('전체를 내려받아 열면 세그멘테이션 도구를 쓸 수 있다', async () => {

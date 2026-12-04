@@ -513,6 +513,8 @@ export default function Editor3D({
   const [selectedSegInstances, setSelectedSegInstances] = useState<number[]>([]);
   // The point-cloud camera's zoom in % of its fit framing, reported by the canvas.
   const [pcZoomPct, setPcZoomPct] = useState(100);
+  // Points the streaming-LOD canvas draws right now (null on the full-load path).
+  const [lodShownPoints, setLodShownPoints] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [lastSaveOk, setLastSaveOk] = useState(false);
   const [saveError, setSaveError] = useState<'conflict' | 'failed' | 'locked' | null>(
@@ -3150,6 +3152,7 @@ export default function Editor3D({
               onPickWorldPoint={handlePickWorldPoint}
               worldMarkers={uvRegWorldMarkers}
               onCloudLoaded={handleCloudLoaded}
+              onLodShownPointsChange={setLodShownPoints}
               fileName={sample.name}
               annotations={annotations}
               classes={classes}
@@ -3588,6 +3591,7 @@ export default function Editor3D({
                               : null
                           }
                           streaming={isStreamingOpen}
+                          shownPoints={lodShownPoints}
                           canBuild={canBuildOctree}
                           buildPercent={octreeBuildPercent}
                           onBuild={() => void handleBuildOctree()}

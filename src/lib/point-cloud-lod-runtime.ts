@@ -80,7 +80,12 @@ interface LoadedNode {
 }
 
 const DEFAULT_POINT_BUDGET = 3_000_000;
-const DEFAULT_MIN_SCREEN_SIZE = 2;
+// A child node is drawn only once its bounding sphere spans this many pixels.
+// At that size the parent's sampling grid (128 voxels per node edge, see
+// point-cloud-octree-build) puts its points ~1.4 px apart, so with the default
+// 2 px point size the parent alone already covers the area and the child's
+// extra points would add nothing visible.
+const DEFAULT_MIN_SCREEN_SIZE = 150;
 const DEFAULT_CACHE_FACTOR = 2;
 const MAX_CONCURRENT_LOADS = 4;
 
@@ -205,9 +210,14 @@ export class CvpoLodRuntime {
     const lodCamera: LodCamera = {
       position,
       frustumPlanes: frustumPlanesFromMatrix(view),
-      // Ortho main cameras carry no fov; a nominal 50° keeps LOD depth sane.
       fovY: (('fov' in camera ? camera.fov : 50) * Math.PI) / 180,
       screenHeight,
+      // Ortho zoom shrinks the frustum while the camera stays put, so node
+      // sizes must come from the covered height, not from the distance.
+      orthoViewHeight:
+        'isOrthographicCamera' in camera && camera.isOrthographicCamera
+          ? (camera.top - camera.bottom) / (camera.zoom || 1)
+          : undefined,
     };
     const selection = selectVisibleNodes(this.index, lodCamera, {
       pointBudget: this.options.pointBudget ?? DEFAULT_POINT_BUDGET,

@@ -25,12 +25,21 @@ export interface LodCamera {
   fovY: number;
   /** Viewport height in pixels. */
   screenHeight: number;
+  /**
+   * World height the viewport covers, for an orthographic camera. When set,
+   * node sizes come from it (ortho zoom scales the frustum, not the camera
+   * distance) and `fovY` is ignored.
+   */
+  orthoViewHeight?: number;
 }
 
 export interface LodSelectionOptions {
   /** Maximum total points to render across the selected nodes. */
   pointBudget: number;
-  /** Skip nodes whose projected size is below this many pixels. */
+  /**
+   * Skip nodes whose projected size is below this many pixels. The root is
+   * exempt (only frustum-culled) so a zoomed-out view never goes blank.
+   */
   minScreenSize?: number;
 }
 
@@ -67,6 +76,22 @@ export function projectedPixelSize(
   }
   const slope = Math.tan(fovY / 2);
   return (radius / (distance * slope)) * screenHeight;
+}
+
+/**
+ * Projected pixel size of a sphere of `radius` under an orthographic camera
+ * whose viewport covers `viewHeight` world units — the same measure
+ * `projectedPixelSize` gives a perspective camera, minus the distance.
+ */
+export function orthoProjectedPixelSize(
+  radius: number,
+  viewHeight: number,
+  screenHeight: number
+): number {
+  if (!(viewHeight > 0)) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return ((2 * radius) / viewHeight) * screenHeight;
 }
 
 /**
@@ -141,13 +166,12 @@ function evaluate(
     cy - camera.position[1],
     cz - camera.position[2]
   );
-  const screenSize = projectedPixelSize(
-    radius,
-    distance,
-    camera.fovY,
-    camera.screenHeight
-  );
-  if (screenSize < minScreenSize) {
+  const screenSize =
+    camera.orthoViewHeight !== undefined
+      ? orthoProjectedPixelSize(radius, camera.orthoViewHeight, camera.screenHeight)
+      : projectedPixelSize(radius, distance, camera.fovY, camera.screenHeight);
+  // The root always draws (when on screen): it is the coarsest cover there is.
+  if (key.level > 0 && screenSize < minScreenSize) {
     return null;
   }
   return {key, screenSize, distance};

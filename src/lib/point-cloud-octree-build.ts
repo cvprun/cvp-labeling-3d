@@ -78,7 +78,10 @@ export interface OctreeBuildResult {
 }
 
 const DEFAULT_GRID_RESOLUTION = 128;
-const DEFAULT_LEAF_TARGET = 65536;
+// Small enough that even a ~100K-point cloud gets three levels (root, 8, 64),
+// so zooming steps through several densities instead of jumping from the root
+// straight to everything.
+const DEFAULT_LEAF_TARGET = 8192;
 const DEFAULT_MAX_LEVEL = 8;
 
 /** Growable columnar store for one octree node's points. */

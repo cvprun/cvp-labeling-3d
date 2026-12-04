@@ -32,6 +32,11 @@ interface OctreePanelProps {
   info?: OctreePanelInfo | null;
   /** The open cloud is on the streaming (LOD) path rather than a full load. */
   streaming?: boolean;
+  /**
+   * Points the streaming canvas draws right now, shown as its own row while
+   * streaming; null until the first node selection reports.
+   */
+  shownPoints?: number | null;
   /** A build is possible: no octree yet and the full cloud is in memory. */
   canBuild?: boolean;
   /** 0–100 while a build runs, null otherwise. */
@@ -66,6 +71,7 @@ function Row({label, value}: {label: string; value: string}) {
 function OctreePanel({
   info = null,
   streaming = false,
+  shownPoints = null,
   canBuild = false,
   buildPercent = null,
   onBuild,
@@ -145,6 +151,13 @@ function OctreePanel({
             ? t('annotate.octreeInfo.loadModeStreaming')
             : t('annotate.octreeInfo.loadModeFull')}
         </dd>
+        {/* 스트리밍은 화면에 필요한 노드만 그리므로 전체 포인트 수와 따로 적는다. */}
+        {streaming && (
+          <Row
+            label={t('annotate.octreeInfo.shownPoints')}
+            value={shownPoints?.toLocaleString() ?? '—'}
+          />
+        )}
       </dl>
 
       <p className="text-[11px] leading-snug text-muted-foreground">

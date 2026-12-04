@@ -5,6 +5,7 @@ import type {LasHeader} from '@/lib/point-cloud-las';
 import {
   aabbInsideFrustum,
   frustumPlanesFromMatrix,
+  orthoProjectedPixelSize,
   projectedPixelSize,
   selectVisibleNodes,
   type FrustumPlane,
@@ -75,6 +76,13 @@ describe('projectedPixelSize', () => {
 
   it('is Infinity when the camera is inside the sphere', () => {
     expect(projectedPixelSize(50, 10, Math.PI / 3, 1000)).toBe(Infinity);
+  });
+});
+
+describe('orthoProjectedPixelSize', () => {
+  it('grows as the covered height shrinks (ortho zoom-in)', () => {
+    expect(orthoProjectedPixelSize(10, 100, 1000)).toBe(200);
+    expect(orthoProjectedPixelSize(10, 50, 1000)).toBe(400);
   });
 });
 
@@ -173,5 +181,31 @@ describe('selectVisibleNodes', () => {
     expect(result.nodes.map(n => n.key.level)).toEqual([0]);
     expect(result.pendingPages).toHaveLength(1);
     expect(result.pendingPages[0].offset).toBe(4096);
+  });
+
+  it('drops small children but always keeps the root', () => {
+    const index = new OctreeIndex(fakeHeader(), INFO);
+    index.addPage([node(0, 0, 0, 0, 100), node(1, 0, 0, 0, 50), node(1, 1, 1, 1, 50)]);
+
+    // Far away, both levels project well under 150 px.
+    const far = camera({position: [0, 0, 1e5]});
+    const result = selectVisibleNodes(index, far, {
+      pointBudget: 1000,
+      minScreenSize: 150,
+    });
+    expect(result.nodes.map(n => n.key.level)).toEqual([0]);
+  });
+
+  it('sizes nodes from the ortho view height, not the camera distance', () => {
+    const index = new OctreeIndex(fakeHeader(), INFO);
+    index.addPage([node(0, 0, 0, 0, 100), node(1, 0, 0, 0, 50), node(1, 1, 1, 1, 50)]);
+    const options = {pointBudget: 1000, minScreenSize: 150};
+    // The camera stays put; only the covered height (ortho zoom) changes.
+    const ortho = (orthoViewHeight: number) =>
+      camera({position: [0, 0, 1e5], orthoViewHeight});
+
+    // Child radius ≈ 86.6: 2r / 4000 × 1000 ≈ 43 px (zoomed out) vs 2r / 400 × 1000 ≈ 433 px.
+    expect(selectVisibleNodes(index, ortho(4000), options).nodes).toHaveLength(1);
+    expect(selectVisibleNodes(index, ortho(400), options).nodes).toHaveLength(3);
   });
 });

@@ -684,6 +684,11 @@ interface PointCloudCanvasProps {
   worldMarkers?: WorldMarker[];
   /** Fired when a cloud finishes building (point count, available fields). */
   onCloudLoaded?: (info: PointCloudInfo) => void;
+  /**
+   * Points the streaming-LOD path draws right now (its selected, loaded
+   * nodes); null whenever the cloud is not on that path.
+   */
+  onLodShownPointsChange?: (count: number | null) => void;
   /** Label-based point visibility rule (hide labeled / show only labeled). */
   segVisibilityMode?: SegVisibilityMode;
   /** point_segmentation class ids whose points are individually hidden. */
@@ -1269,6 +1274,7 @@ function PointCloudCanvasInner(
     onPickWorldPoint,
     worldMarkers = [],
     onCloudLoaded,
+    onLodShownPointsChange,
     segVisibilityMode = 'all',
     hiddenSegClassIds,
     segSelectionScope = 'surface',
@@ -4826,6 +4832,16 @@ function PointCloudCanvasInner(
       setLodStats(null);
     };
   }, [isReady, octreeSource, data]);
+
+  // Mirror the drawn point count to the editor (octree panel readout). Every
+  // report re-renders the editor, so it goes out as a bare number: stats that
+  // leave the count unchanged (node loads in flight, a still camera) are free.
+  const lodShownPoints = lodStats ? lodStats.shownPoints : null;
+  const onLodShownPointsChangeRef = useRef(onLodShownPointsChange);
+  onLodShownPointsChangeRef.current = onLodShownPointsChange;
+  useEffect(() => {
+    onLodShownPointsChangeRef.current?.(lodShownPoints);
+  }, [lodShownPoints]);
 
   // Point-size changes reach LOD nodes without reopening the octree.
   useEffect(() => {
