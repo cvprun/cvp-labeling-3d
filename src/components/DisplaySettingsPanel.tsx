@@ -244,6 +244,10 @@ const HelpContext = createContext(false);
 /**
  * 접는 묶음. 접혀 있을 때는 제목 옆에 지금 값을 한 줄로 요약하고, 기본값과 다른 설정이 있으면 점을 찍는다.
  * 펼칠 때는 묶음이 화면에 들어오게 스크롤한다(위의 묶음이 접히며 자리가 밀리기 때문이다).
+ *
+ * 펼친 묶음은 제목이 띠가 되고 본문이 사이드바와 다른 바탕에 놓인다. 제목과 그 아래 설정의 글자 크기가 비슷해
+ * 바탕으로 가르지 않으면 어디까지가 펼친 묶음인지 보이지 않는다. 띠와 바탕이 사이드바 끝까지 닿도록 좌우 여백은
+ * 패널이 아니라 제목과 본문이 가진다.
  */
 function Section({
   icon: Icon,
@@ -279,7 +283,10 @@ function Section({
           type="button"
           aria-expanded={open}
           aria-controls={open ? bodyId : undefined}
-          className="flex min-h-10 w-full items-center gap-1.5 text-left"
+          className={cn(
+            'flex min-h-10 w-full items-center gap-1.5 px-3 text-left -outline-offset-2 transition-colors',
+            open ? 'bg-sidebar-accent' : 'hover:bg-sidebar-accent/60'
+          )}
           onClick={onToggle}
         >
           <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -305,7 +312,10 @@ function Section({
         </button>
       </h3>
       {open && (
-        <div id={bodyId} className="flex flex-col pb-3">
+        <div
+          id={bodyId}
+          className="flex flex-col border-t border-border bg-card px-3 pb-2 pt-1"
+        >
           {children}
         </div>
       )}
@@ -825,8 +835,8 @@ function DisplaySettingsPanel({
 
   return (
     <HelpContext.Provider value={panel.help}>
-      <div className="flex flex-col p-3">
-        <div className="flex items-center justify-between gap-2 pb-2">
+      <div className="flex flex-col py-3">
+        <div className="flex items-center justify-between gap-2 px-3 pb-3">
           <Button
             type="button"
             variant={panel.help ? 'default' : 'outline'}
