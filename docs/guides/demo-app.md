@@ -56,11 +56,15 @@ labeling.cvp.run 의 공식 데이터셋 manifest 를 `scripts/official-cvp.mjs`
 도형은 그대로 옮기며, 쓰는 클래스만 남긴다). 한 줄 JSON 이라 Prettier 는 `public/samples/` 를 보지
 않는다(`.prettierignore`).
 
-목록은 `demo/intake/samples.ts`(저장소마다 다르다)이고 지금은 Stanford Bunny(PLY) · Redwood 거실 조각(PCD) 두 묶음이다.
+목록은 `demo/intake/samples.ts`(저장소마다 다르다)이고 지금은 PandaSet 라이다(PLY, 점별 분류 20종 · 큐보이드 47개 라벨)
+· Stanford Bunny(PLY) · Redwood 거실 조각(PCD) 세 묶음이다. PandaSet 은 www.cvp.run 의 3D 편집기 그림이 쓰는 프레임을
+`scripts/pandaset-sample.mjs` 로 바꾼 것이다. 원본은 Z-up 이고 편집기는 처음에 Y-up 으로 열므로 (x, y, z) → (x, z, -y)
+로 돌리고, 큐보이드는 치수 [dx, dz, dy] · 회전 [0, yaw, 0] 으로 옮긴다. 큐보이드마다 상자 안의 점 수가 돌리기 전과 같다.
 받기(`demo/intake/demo-samples.ts`)와 카드(`demo/chrome/SamplePicker.tsx`)는 세 저장소에서 같은 파일이다. 파일은
 labeling.cvp.run 의 공식 데이터셋(`public/official/`)에서 옮겼고, 저장소의 MIT 가 아니라 원본의 라이선스를
-따른다(`public/samples/LICENSES.md`). 카드는 출처 링크를 함께 보인다. `demo/intake/samples.test.ts` 가 목록의 파일이 있고 크기
-합이 맞는지 본다. 라이브러리 빌드는 `public/` 을 옮기지 않으므로(`copyPublicDir: false`) npm 패키지에는 들어가지 않는다.
+따른다(`public/samples/LICENSES.md`). 카드는 출처 링크를 함께 보인다. `demo/intake/samples.test.ts` 가 목록의 파일이
+있고 크기 합이 맞는지 본다. 라이브러리 빌드는 `public/` 을 옮기지 않으므로(`copyPublicDir: false`) npm 패키지에는
+들어가지 않는다.
 
 ## host 포트 구현
 

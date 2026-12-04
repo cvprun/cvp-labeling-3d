@@ -1,7 +1,21 @@
 import type {DemoSampleSet} from '~/intake/demo-samples';
 
-/** 3D 데모 샘플(`public/samples/`). labeling.cvp.run 의 공식 데이터셋에서 줄인 파일을 옮겼다. */
+/**
+ * 3D 데모 샘플(`public/samples/`). PandaSet 은 www.cvp.run 의 3D 편집기 그림이 쓰는 라이다 프레임을
+ * `scripts/pandaset-sample.mjs` 로 바꾼 것이고(라벨 포함), 나머지는 labeling.cvp.run 의 공식 데이터셋에서 줄인
+ * 파일을 옮겼다.
+ */
 export const DEMO_SAMPLES: readonly DemoSampleSet[] = [
+  {
+    id: 'pandaset',
+    name: 'PandaSet LiDAR',
+    files: ['pandaset/pandaset-001-040.ply', 'pandaset/pandaset.cvp.json'],
+    bytes: 1_307_917,
+    labels: 67,
+    thumb: 'pandaset/thumb.png',
+    license: 'CC BY 4.0',
+    source: 'https://pandaset.org',
+  },
   {
     id: 'bunny',
     name: 'Stanford Bunny',

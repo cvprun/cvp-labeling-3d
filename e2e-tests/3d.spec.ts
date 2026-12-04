@@ -94,6 +94,9 @@ async function sidePanel(page: Page, tab: '치수' | '가이드') {
 test('labels a dropped PLY, saves dimensions and guides, and resumes from the export', async ({
   page,
 }) => {
+  // 그리기 → 저장 → 내보내기 → 이어하기를 한 번에 도는 긴 시나리오다(혼자 돌면 약 17초). 다른 시험 · 다른 일과
+  // CPU 를 나누면 기본 30초를 넘길 수 있어 한도를 세 배로 둔다.
+  test.slow();
   await page.goto('/');
   await dropFiles(page, [fixture('scene.ply'), fixture('grid.laz')]);
   await expect(editor(page)).toBeVisible();
@@ -193,11 +196,12 @@ test('opens every point cloud format, LAZ through WebAssembly', async ({page}) =
   await expect(editor(page)).toBeVisible();
   const sample = page.getByRole('combobox', {name: '샘플'});
   for (const name of names) {
+    // 고르기로 옮긴다. PageDown 은 무거운 시험(PandaSet)과 함께 돌 때 가끔 씹혔다(원인은 아직 모른다).
+    await sample.selectOption({label: name});
     await expect(sample.locator('option:checked')).toHaveText(name);
     await expect(pointStats(page)).toHaveText(
       name === 'grid.laz' ? '1,600 점 · 0 라벨됨' : '2,407 점 · 0 라벨됨'
     );
-    await page.keyboard.press('PageDown');
   }
 });
 
@@ -318,6 +322,18 @@ test('opens a demo sample from the empty state', async ({page}) => {
   // 다른 샘플은 샘플 목록이 아니라 파일 추가로 더한다. 빈 화면에만 샘플 카드가 있다.
   await page.getByRole('combobox', {name: '샘플'}).selectOption({index: 0});
   await expect(page.getByRole('button', {name: /Stanford Bunny/})).toHaveCount(0);
+});
+
+test('opens the PandaSet LiDAR sample with its labels', async ({page}) => {
+  await page.goto('/');
+  await page.getByRole('button', {name: /PandaSet LiDAR/}).click();
+  await expect(page.getByText('라벨 67개를 불러왔습니다.')).toBeVisible();
+  // 점별 분류가 6만 점을 모두 덮고, 큐보이드 47개가 오브젝트로 붙는다. 점 6만 개를 풀고 분류 20개를 칠하는 데
+  // 소프트웨어 WebGL 에서 몇 초 걸린다.
+  await expect(pointStats(page)).toHaveText('60,000 점 · 60,000 라벨됨', {
+    timeout: 20_000,
+  });
+  await expect(objectCount(page)).toHaveText('47 오브젝트');
 });
 
 test('asks before leaving with unexported work', async ({page}) => {

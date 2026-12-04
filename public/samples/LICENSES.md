@@ -1,8 +1,18 @@
 # 데모 샘플 라이선스
 
 이 폴더는 데모 앱의 "샘플로 해 보기" 가 받는 파일이다(`demo/intake/samples.ts`). 저장소의 MIT 라이선스가 아니라
-아래 원본의 조건을 따른다. 파일은 [labeling.cvp.run](https://labeling.cvp.run) 의 공식 데이터셋과 같고, 원본에서
-좌표 · 색만 남겼다. 미리보기 그림(`thumb.png`)은 그 파일을 그린 것이다.
+아래 원본의 조건을 따른다. 미리보기 그림(`thumb.png`)은 그 파일을 그린 것이다.
+
+## PandaSet (`pandaset/`)
+
+- 라이선스: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)(Hugging Face 미러 `georghess/pandaset`). 원본
+  [PandaSet](https://pandaset.org) 은 상업 · 학술 용도로 무료다
+- 출처 표기: PandaSet by Hesai & Scale AI — sequence 001, frame 40.
+- 파일: www.cvp.run 의 3D 편집기 그림이 쓰는 프레임(`public/mockdata/pandaset-points.bin` · `pandaset-meta.json`,
+  점 6만 개로 줄이고 0.01 m 로 양자화)을 `scripts/pandaset-sample.mjs` 로 바꿨다. 점(`pandaset-001-040.ply`)은
+  Z-up 에서 Y-up 으로 돌렸고, 라벨(`pandaset.cvp.json`)은 원본의 점별 분류(20종)와 큐보이드(47개)다
+
+아래 둘은 [labeling.cvp.run](https://labeling.cvp.run) 의 공식 데이터셋과 같고, 원본에서 좌표 · 색만 남겼다.
 
 ## Stanford Bunny (`stanford-bunny/`)
 
