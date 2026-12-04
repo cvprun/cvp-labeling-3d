@@ -77,6 +77,8 @@
     "title": "Try a sample",
     "size_one": "{{count}} file · {{size}}",
     "size_other": "{{count}} files · {{size}}",
+    "labels_one": "{{count}} label",
+    "labels_other": "{{count}} labels",
     "loading": "Loading…",
     "source": "Source · {{license}}",
     "failed": "Could not open the {{name}} sample.",
