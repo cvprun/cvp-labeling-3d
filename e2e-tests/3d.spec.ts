@@ -315,6 +315,60 @@ test('hides server features and switches language and theme', async ({page}) => 
   await expect(page.locator('html')).toHaveClass(/dark/);
 });
 
+test('folds the display settings into nine groups', async ({page}) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture('scene.ply'));
+  await expect(pointStats(page)).toBeVisible();
+
+  await page.getByRole('tab', {name: '설정'}).click();
+  const panel = page.getByRole('tabpanel', {name: '설정'});
+  const group = (title: string) =>
+    panel.getByRole('button', {name: new RegExp(`^${title}`)});
+
+  // 묶음 아홉 개가 그대로 있다. 첫 묶음만 펼쳐 있고, 접힌 묶음은 제목 옆에 지금 값을 적는다.
+  await expect(panel.getByRole('heading', {level: 3})).toHaveText([
+    /^외형/,
+    /^오버레이/,
+    /^카메라·뷰/,
+    /^가시성/,
+    /^치수 표시/,
+    /^치수 스타일/,
+    /^치수 형식/,
+    /^가이드 라인/,
+    /^스냅/,
+  ]);
+  await expect(group('외형')).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel.getByRole('group', {name: '색 기준'})).toBeVisible();
+  await expect(group('오버레이')).toHaveText('오버레이라벨 켬');
+  await expect(group('치수 형식')).toContainText('1.254 m');
+  await expect(group('스냅')).toContainText('점·박스·도형·가이드');
+
+  // 다른 묶음을 펼치면 앞의 묶음은 접힌다. 꺼 둔 설정에 딸린 줄은 사라진다.
+  await group('가이드 라인').click();
+  await expect(group('외형')).toHaveAttribute('aria-expanded', 'false');
+  await expect(group('외형')).toContainText('채움 10% · 클래스별');
+  await expect(panel.getByText('선 굵기', {exact: true})).toBeVisible();
+  await panel.getByRole('switch', {name: '가이드 라인 보기'}).click();
+  await expect(panel.getByText('선 굵기', {exact: true})).toHaveCount(0);
+  await expect(group('가이드 라인')).toContainText('기본값에서 바뀜');
+
+  // 설명문은 "설명" 을 켠 동안에만 보인다.
+  const hint = panel.getByText('치수를 맞춰 붙일 수 있는 점선 기준선을 표시합니다.');
+  await expect(hint).toHaveCount(0);
+  await panel.getByRole('button', {name: '설명'}).click();
+  await expect(hint).toBeVisible();
+
+  // 기본값 단추는 확인을 받고 모든 설정을 되돌린다.
+  await panel.getByRole('button', {name: '기본값', exact: true}).click();
+  await page
+    .getByRole('alertdialog')
+    .getByRole('button', {name: '기본값으로 되돌리기'})
+    .click();
+  await expect(panel.getByRole('switch', {name: '가이드 라인 보기'})).toBeChecked();
+  await expect(group('가이드 라인')).not.toContainText('기본값에서 바뀜');
+  await expect(panel.getByRole('button', {name: '기본값', exact: true})).toBeDisabled();
+});
+
 test('opens a demo sample from the empty state', async ({page}) => {
   await page.goto('/');
   await expect(page.getByRole('link', {name: 'CVP 홈페이지'})).toHaveAttribute(

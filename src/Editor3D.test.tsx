@@ -434,6 +434,13 @@ describe('Editor3D', () => {
       });
       expect(useAnnotationEditor.getState().activeTool).not.toBe('comment');
       await user.click(screen.getByRole('tab', {name: 'annotate.tabs.settings'}));
+      // 코멘트 보기는 오버레이 묶음에 있다. 묶음을 펼쳐 라벨 줄은 있고 코멘트 줄만 없는지 본다.
+      await user.click(
+        screen.getByRole('button', {
+          name: name => name.startsWith('annotate.display.sections.overlays'),
+        })
+      );
+      expect(screen.getByText('annotate.display.labels')).toBeInTheDocument();
       expect(screen.queryByText('annotate.display.comments')).not.toBeInTheDocument();
     });
 

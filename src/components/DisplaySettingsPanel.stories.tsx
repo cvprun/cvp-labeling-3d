@@ -18,7 +18,7 @@ export default meta;
 // 패널은 `pointCloud` 를 반드시 받지만 스토리가 render 안의 상태로 넘기므로 args 는 비워 둔다.
 type Story = StoryObj<typeof DisplaySettingsPanel>;
 
-/** Appearance, overlays, 3D view and dimension sections, wired to local state. */
+/** The nine folding groups (appearance … snapping), wired to local state. */
 export const PointCloud: Story = {
   render: function PointCloudStory() {
     const [upAxis, setUpAxis] = useState<'y' | 'z'>('z');
