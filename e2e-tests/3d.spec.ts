@@ -295,12 +295,29 @@ test('hides server features and switches language and theme', async ({page}) => 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 
-  await page.getByRole('combobox', {name: '언어'}).selectOption('en');
+  await page.getByRole('combobox', {name: '언어'}).click();
+  await page.getByRole('option', {name: 'English'}).click();
   await expect(page.getByRole('button', {name: 'Export all'})).toBeVisible();
   await expect(page.getByText('2,407 pts · 0 labeled')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await page.getByRole('combobox', {name: 'Theme'}).selectOption('dark');
+  await page.getByRole('combobox', {name: 'Theme'}).click();
+  await page.getByRole('option', {name: 'Dark'}).click();
   await expect(page.locator('html')).toHaveClass(/dark/);
+});
+
+test('opens a demo sample from the empty state', async ({page}) => {
+  await page.goto('/');
+  await expect(page.getByRole('link', {name: 'CVP 홈페이지'})).toHaveAttribute(
+    'href',
+    'https://www.cvp.run'
+  );
+  await page.getByRole('button', {name: /Stanford Bunny/}).click();
+  await expect(page.getByText('35,947 점 · 0 라벨됨')).toBeVisible();
+  await expect(page.getByRole('combobox', {name: '샘플'})).toContainText('bunny.ply');
+
+  // 다른 샘플은 샘플 목록이 아니라 파일 추가로 더한다. 빈 화면에만 샘플 카드가 있다.
+  await page.getByRole('combobox', {name: '샘플'}).selectOption({index: 0});
+  await expect(page.getByRole('button', {name: /Stanford Bunny/})).toHaveCount(0);
 });
 
 test('asks before leaving with unexported work', async ({page}) => {

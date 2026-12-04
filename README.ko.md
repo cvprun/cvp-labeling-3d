@@ -17,6 +17,7 @@ React 용 포인트 클라우드 라벨링 편집기 [`@cvprun/labeling-3d`](htt
 - **파일**: 포인트 클라우드(PLY · PCD · LAS · LAZ · NPY · SLK)와 ASCII 클라우드(TXT · XYZ · CSV). 창 어디에나
   놓거나(폴더도 된다) **파일 추가** 로 고른다. 파일마다 파일 이름의 샘플이 하나 생긴다. 편집기는 샘플을 열 때
   파일을 읽는다
+- **샘플**: 아무것도 놓지 않았으면 함께 든 샘플(Stanford Bunny · Redwood 거실 조각)을 골라 바로 시작한다
 - **클래스**: 도구를 골랐는데 그 도형을 그릴 클래스가 없으면 편집기가 만들기 창을 연다. 3D 키포인트 클래스는 내장
   프리셋(Human3.6M · InterHand2.6M)에서 뼈대를 고른다. **클래스** 탭에서 고치고, 숫자 키 1 ~ 9 로 고른다
 - **도구**: 큐보이드(클라우드 위를 끌어 만들고 `T` · `R` · `S` 로 옮기기 · 돌리기 · 크기, `F` 로 안의 점에 맞추기),
@@ -155,4 +156,5 @@ Publishing 으로 npm 에 게시한다. [docs/guides/publishing.md](docs/guides/
 
 ## 라이선스
 
-[MIT](LICENSE)
+[MIT](LICENSE). `public/samples/` 의 샘플 데이터는 원본의 라이선스를 따른다
+([public/samples/LICENSES.md](public/samples/LICENSES.md)).

@@ -1,7 +1,8 @@
 {
   "app": {
     "title": "포인트 클라우드 라벨링",
-    "repository": "저장소"
+    "repository": "GitHub 저장소",
+    "home": "CVP 홈페이지"
   },
   "common": {
     "cancel": "취소",
@@ -71,5 +72,17 @@
   },
   "texture": {
     "noSample": "텍스처를 붙일 샘플을 여세요."
+  },
+  "demoSamples": {
+    "title": "샘플로 해 보기",
+    "size_one": "파일 {{count}}개 · {{size}}",
+    "size_other": "파일 {{count}}개 · {{size}}",
+    "loading": "받는 중…",
+    "source": "출처 · {{license}}",
+    "failed": "{{name}} 샘플을 열지 못했습니다.",
+    "sets": {
+      "bunny": "스탠퍼드 대학이 스캔한 토끼 조각상. 좌표만 있는 점 3만 6천 개입니다.",
+      "redwood": "Redwood 실내 스캔의 거실 한 조각. 색이 있는 점 11만 개입니다."
+    }
   }
 }

@@ -18,6 +18,7 @@ lines, in your browser. Files never leave your device.
 - **Files**: point clouds (PLY, PCD, LAS, LAZ, NPY, SLK) and ASCII clouds (TXT, XYZ, CSV). Drop them
   anywhere in the window (folders too) or use **Add files**. Each file becomes a sample named after
   the file. The editor reads a file when you open it.
+- **Samples**: with nothing loaded, pick a bundled sample (Stanford Bunny and a Redwood living room fragment) to start right away.
 - **Classes**: pick a tool; if no class can draw that shape yet, the editor asks you to create one.
   3D keypoint classes take their skeleton from built-in presets (Human3.6M, InterHand2.6M). The
   **Classes** tab edits them; keys 1–9 pick a class.
@@ -168,4 +169,5 @@ everything and publishes to npm with Trusted Publishing. See
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The sample data in `public/samples/` keeps the license of its source; see
+[public/samples/LICENSES.md](public/samples/LICENSES.md).

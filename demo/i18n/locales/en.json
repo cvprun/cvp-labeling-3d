@@ -1,7 +1,8 @@
 {
   "app": {
     "title": "Point cloud labeling",
-    "repository": "Repository"
+    "repository": "GitHub repository",
+    "home": "CVP home page"
   },
   "common": {
     "cancel": "Cancel",
@@ -71,5 +72,17 @@
   },
   "texture": {
     "noSample": "Open a sample to attach the texture to."
+  },
+  "demoSamples": {
+    "title": "Try a sample",
+    "size_one": "{{count}} file · {{size}}",
+    "size_other": "{{count}} files · {{size}}",
+    "loading": "Loading…",
+    "source": "Source · {{license}}",
+    "failed": "Could not open the {{name}} sample.",
+    "sets": {
+      "bunny": "The bunny statue scanned at Stanford. 36 thousand points with coordinates only.",
+      "redwood": "A fragment of a living room from the Redwood indoor scans. 114 thousand colored points."
+    }
   }
 }
