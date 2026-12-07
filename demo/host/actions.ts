@@ -85,6 +85,72 @@ export function addPointClouds(store: DemoStore, files: readonly File[]): AddRes
   return result;
 }
 
+/** 시퀀스 한 개: 프레임 파일 여럿을 샘플 하나로 넣는다(docs/guides/host-port.md "시퀀스"). */
+export interface SequenceInput {
+  /** 샘플 이름(zip 이름 또는 폴더 이름). */
+  name: string;
+  mimeType: string;
+  fileSize: number;
+  /** 프레임 순서대로. `name` 의 확장자로 형식을 가린다. */
+  frames: ReadonlyArray<{name: string; read: () => Promise<Blob>}>;
+  /** zip 이면 그 원본. 폴더는 없다. */
+  source?: File;
+}
+
+/** 데모의 시퀀스 재생 속도. 라이다는 대개 10 Hz 다. */
+export const DEMO_SEQUENCE_FPS = 10;
+
+/** 시퀀스를 샘플로 더한다. 같은 이름은 낱개 파일처럼 건너뛴다. */
+export function addSequences(
+  store: DemoStore,
+  sequences: readonly SequenceInput[]
+): AddResult {
+  const result: AddResult = {added: 0, duplicates: []};
+  store.setState(state => {
+    const names = new Set(state.samples.map(s => s.name.toLowerCase()));
+    const samples = [...state.samples];
+    const stored = {...state.files};
+    const frameSources = {...state.frameSources};
+    for (const sequence of sequences) {
+      const key = sequence.name.toLowerCase();
+      if (names.has(key)) {
+        result.duplicates.push(sequence.name);
+        continue;
+      }
+      names.add(key);
+      const id = newId();
+      const now = stamp();
+      samples.push({
+        id,
+        dataset_id: DATASET_ID,
+        name: sequence.name,
+        sample_type: 'point_cloud',
+        storage_key: sequence.name,
+        mime_type: sequence.mimeType,
+        file_size: sequence.fileSize,
+        width: null,
+        height: null,
+        duration: null,
+        frame_count: sequence.frames.length,
+        metadata: {
+          fps: DEMO_SEQUENCE_FPS,
+          frames: sequence.frames.map(frame => ({name: frame.name})),
+        },
+        status: 'unlabeled',
+        created_by: LOCAL_USER_ID,
+        created_at: now,
+        updated_at: now,
+      });
+      if (sequence.source) stored[id] = sequence.source;
+      frameSources[id] = sequence.frames.map(frame => frame.read);
+      result.added++;
+    }
+    if (result.added === 0) return state;
+    return {...state, samples, files: stored, frameSources};
+  });
+  return result;
+}
+
 export function openSample(store: DemoStore, sampleId: string) {
   store.setState(state =>
     state.openSampleId === sampleId || !state.samples.some(s => s.id === sampleId)

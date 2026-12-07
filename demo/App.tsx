@@ -11,9 +11,16 @@ import {useTranslation} from 'react-i18next';
 import {toast, Toaster} from 'sonner';
 
 import ClearDialog from '~/chrome/ClearDialog';
+import {
+  droppedFolders,
+  flattenDrop,
+  type DroppedFolder,
+  type DroppedItem,
+} from '~/chrome/files';
 import {downloadJson} from '~/chrome/download';
 import DropOverlay from '~/chrome/DropOverlay';
 import EmptyState from '~/chrome/EmptyState';
+import FolderChoiceDialog from '~/chrome/FolderChoiceDialog';
 import SampleGrid from '~/chrome/SampleGrid';
 import {useIsDark} from '~/chrome/theme';
 import TopBar from '~/chrome/TopBar';
@@ -32,7 +39,7 @@ const EditorScreen = lazy(() => import('~/EditorScreen'));
 const loadIngest = () => import('~/intake/ingest');
 
 /** 파일 고르기 창이 보여 주는 형식. 놓기는 형식을 가리지 않고 받은 뒤 모르는 것을 알린다. */
-const ACCEPT = '.ply,.pcd,.las,.laz,.npy,.txt,.xyz,.csv,.slk,.json';
+const ACCEPT = '.ply,.pcd,.las,.laz,.npy,.txt,.xyz,.csv,.slk,.json,.zip';
 
 /** 받은 결과를 토스트로 알린다. */
 function announce(summary: IngestSummary, t: T) {
@@ -68,9 +75,9 @@ export default function App() {
   useLeaveGuard(state.dirtySinceExport);
 
   const ingest = useCallback(
-    (files: File[]) =>
+    (files: File[], folders: DroppedFolder[] = []) =>
       loadIngest()
-        .then(({ingestFiles}) => ingestFiles(demoStore, files))
+        .then(({ingestFiles}) => ingestFiles(demoStore, files, {folders}))
         .then(summary => {
           announce(summary, t);
           // 처음 놓은 파일이면 첫 샘플을 연다.
@@ -83,13 +90,47 @@ export default function App() {
     [t]
   );
   const onFiles = useCallback((files: File[]) => void ingest(files), [ingest]);
+  // 포인트 클라우드가 2개 이상 든 폴더를 놓으면 "파일마다 샘플 / 폴더마다 시퀀스" 를 묻는다.
+  const [pendingDrop, setPendingDrop] = useState<DroppedItem[] | null>(null);
+  const onDrop = useCallback(
+    (items: DroppedItem[]) => {
+      const folders = droppedFolders(items);
+      if (folders.length === 0) {
+        void ingest(flattenDrop(items));
+        return;
+      }
+      void loadIngest().then(({folderCloudCount}) => {
+        if (folders.some(folder => folderCloudCount(folder) >= 2))
+          setPendingDrop(items);
+        else void ingest(flattenDrop(items));
+      });
+    },
+    [ingest]
+  );
+  const chooseFolders = (mode: 'files' | 'sequence') => {
+    const items = pendingDrop;
+    setPendingDrop(null);
+    if (!items) return;
+    if (mode === 'files') {
+      void ingest(flattenDrop(items));
+      return;
+    }
+    void loadIngest().then(({folderCloudCount}) => {
+      // 포인트 클라우드가 2개 이상인 폴더만 시퀀스다. 나머지는 낱개 파일로 넣는다.
+      const sequences = new Set(
+        droppedFolders(items).filter(folder => folderCloudCount(folder) >= 2)
+      );
+      const rest = items.filter(item => !sequences.has(item as DroppedFolder));
+      void ingest(flattenDrop(rest), [...sequences]);
+    });
+  };
   const pickSample = (set: DemoSampleSet) =>
     fetchSampleSet(set)
       .then(ingest)
       .catch(() => {
         toast.error(t('demoSamples.failed', {name: set.name}));
       });
-  const {dragging} = useFileDrop(onFiles);
+  const {dragging} = useFileDrop(onDrop);
 
   const exportCvp = (sampleId?: string) => {
     const current = demoStore.getState();
@@ -144,6 +185,13 @@ export default function App() {
         }}
       />
       {dragging && <DropOverlay />}
+      {pendingDrop && (
+        <FolderChoiceDialog
+          folders={droppedFolders(pendingDrop).map(f => f.name)}
+          onChoose={chooseFolders}
+          onCancel={() => setPendingDrop(null)}
+        />
+      )}
       <ClearDialog
         open={clearOpen}
         onOpenChange={setClearOpen}

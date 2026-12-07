@@ -5,7 +5,12 @@ import {describe, expect, it} from 'vitest';
 
 import {EditorHostProvider, type Editor3DHost} from '@cvprun/labeling-3d';
 
-import {addPointClouds, replaceAnnotations, setOctree} from '~/host/actions';
+import {
+  addPointClouds,
+  addSequences,
+  replaceAnnotations,
+  setOctree,
+} from '~/host/actions';
 import {createDemoHost} from '~/host/host';
 import {createStore, EMPTY_STATE, type DemoState} from '~/host/store';
 
@@ -20,12 +25,34 @@ function setup() {
 }
 
 describe('demo host', () => {
-  it('gives no optional bundles', () => {
+  it('gives only the sequence bundle', () => {
     const {host} = setup();
     expect(host.issues).toBeUndefined();
     expect(host.tags).toBeUndefined();
     expect(host.sampleStatus).toBeUndefined();
     expect(host.thumbnail).toBeUndefined();
+    expect(host.sequence).toBeDefined();
+  });
+
+  it('reads sequence frames and rejects a missing one', async () => {
+    const store = createStore<DemoState>(EMPTY_STATE);
+    const frame = new Blob(['0 0 0']);
+    addSequences(store, [
+      {
+        name: 'drive',
+        mimeType: 'application/octet-stream',
+        fileSize: 5,
+        frames: [{name: '0.xyz', read: () => Promise.resolve(frame)}],
+      },
+    ]);
+    const host = createDemoHost(store);
+    const id = store.getState().samples[0].id;
+    await expect(host.sequence?.getSampleFrameContent('local', id, 0)).resolves.toBe(
+      frame
+    );
+    await expect(host.sequence?.getSampleFrameContent('local', id, 1)).rejects.toThrow(
+      /프레임 1/
+    );
   });
 
   it('has no thumbnails and gives the octree blob address', () => {

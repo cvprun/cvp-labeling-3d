@@ -2,6 +2,8 @@ import {render, screen} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
+import {act} from 'react';
+
 import App from '~/App';
 import {setTheme} from '~/chrome/theme';
 import {clearAll} from '~/host/actions';
@@ -19,6 +21,41 @@ afterEach(() => {
   setTheme('system');
   void i18n.changeLanguage('ko');
 });
+
+/** 포인트 클라우드 둘이 든 폴더 `drive` 를 창에 놓는다. */
+function dropFolder() {
+  const file = (name: string) => new File(['0 0 0'], name);
+  const entry = (f: File) => ({
+    isFile: true,
+    isDirectory: false,
+    name: f.name,
+    file: (resolve: (value: File) => void) => resolve(f),
+  });
+  const children = [entry(file('1.xyz')), entry(file('0.xyz'))];
+  const folder = {
+    isFile: false,
+    isDirectory: true,
+    name: 'drive',
+    createReader: () => {
+      const batches = [children, []];
+      return {
+        readEntries: (resolve: (v: unknown[]) => void) =>
+          resolve(batches.shift() ?? []),
+      };
+    },
+  };
+  const event = new Event('drop', {cancelable: true});
+  Object.defineProperty(event, 'dataTransfer', {
+    value: {
+      types: ['Files'],
+      items: [{kind: 'file', webkitGetAsEntry: () => folder}],
+      files: [],
+    },
+  });
+  act(() => {
+    window.dispatchEvent(event);
+  });
+}
 
 describe('App', () => {
   it('shows the drop hint when no file is open', () => {
@@ -87,5 +124,42 @@ describe('App', () => {
       await screen.findByText('Stanford Bunny 샘플을 열지 못했습니다.')
     ).toBeInTheDocument();
     expect(screen.getByRole('button', {name: /Stanford Bunny/})).toBeEnabled();
+  });
+
+  describe('dropping a folder of point clouds', () => {
+    it('adds the folder as one sequence when asked to', async () => {
+      const user = userEvent.setup();
+      render(<App />);
+      dropFolder();
+      await user.click(await screen.findByRole('button', {name: '폴더마다 시퀀스'}));
+      expect(await screen.findByText(/^editor /)).toBeInTheDocument();
+      const samples = demoStore.getState().samples;
+      expect(samples.map(s => [s.name, s.frame_count])).toEqual([['drive', 2]]);
+      expect(samples[0].metadata).toMatchObject({
+        frames: [{name: '0.xyz'}, {name: '1.xyz'}],
+      });
+    });
+
+    it('adds each file as a sample when asked to', async () => {
+      const user = userEvent.setup();
+      render(<App />);
+      dropFolder();
+      await user.click(await screen.findByRole('button', {name: '파일마다 샘플'}));
+      expect(await screen.findByText(/^editor /)).toBeInTheDocument();
+      expect(demoStore.getState().samples.map(s => [s.name, s.frame_count])).toEqual([
+        ['1.xyz', null],
+        ['0.xyz', null],
+      ]);
+    });
+
+    it('adds nothing when the question is closed', async () => {
+      const user = userEvent.setup();
+      render(<App />);
+      dropFolder();
+      await screen.findByRole('button', {name: '폴더마다 시퀀스'});
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(demoStore.getState().samples).toEqual([]);
+    });
   });
 });

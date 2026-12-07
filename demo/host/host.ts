@@ -224,6 +224,12 @@ export function createDemoHost(store: Store<DemoState>): Editor3DHost {
       const file = store.getState().files[sampleId];
       return file ? Promise.resolve(file) : missing('원본', sampleId);
     },
+    sequence: {
+      getSampleFrameContent(_datasetId, sampleId, frameIndex) {
+        const read = store.getState().frameSources[sampleId]?.[frameIndex];
+        return read ? read() : missing(`프레임 ${frameIndex}`, sampleId);
+      },
+    },
     getSampleTexture(_datasetId, sampleId) {
       const file = store.getState().textures[sampleId];
       return file ? Promise.resolve(file) : missing('텍스처', sampleId);

@@ -35,7 +35,9 @@
   "samples": {
     "title": "Samples",
     "labels_one": "{{count}} label",
-    "labels_other": "{{count}} labels"
+    "labels_other": "{{count}} labels",
+    "frames_one": "{{count}} frame",
+    "frames_other": "{{count}} frames"
   },
   "intake": {
     "added_one": "Added {{count}} sample.",
@@ -51,7 +53,11 @@
     "nothing": "No files to open.",
     "reason": {
       "unsupported": "unknown format",
-      "notCvp": "not a CVP file"
+      "notCvp": "not a CVP file",
+      "noFrames": "no point clouds",
+      "badZip": "unreadable zip",
+      "zip64": "ZIP64 not supported",
+      "encrypted": "encrypted"
     },
     "extras_one": "Loaded {{count}} dimension or guide.",
     "extras_other": "Loaded {{count}} dimensions and guides."
@@ -87,5 +93,11 @@
       "redwood": "A fragment of a living room from the Redwood indoor scans. 114 thousand colored points.",
       "pandaset": "One LiDAR sweep from a self-driving car (60 thousand points) with per-point classes (20 kinds) and 47 cuboids."
     }
+  },
+  "folderChoice": {
+    "title": "How to add the folder",
+    "description": "The folder ({{folders}}) holds several point clouds. Add each file as a sample, or each folder as one sequence.",
+    "perFile": "A sample per file",
+    "perFolder": "A sequence per folder"
   }
 }

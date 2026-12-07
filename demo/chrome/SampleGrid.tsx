@@ -9,7 +9,7 @@ export interface SampleGridProps {
   onOpenSample: (sampleId: string) => void;
 }
 
-/** 샘플 목록: 포인트 클라우드 표시 · 이름 · 라벨 수. 고르면 편집기로 연다(썸네일은 없다). */
+/** 샘플 목록: 포인트 클라우드 표시 · 이름 · (시퀀스면 프레임 수) · 라벨 수. 고르면 편집기로 연다(썸네일은 없다). */
 export default function SampleGrid({
   samples,
   annotations,
@@ -35,6 +35,11 @@ export default function SampleGrid({
                   {sample.name}
                 </span>
                 <span className="px-2 pb-1.5 text-xs text-muted-foreground">
+                  {sample.frame_count != null && (
+                    <span data-testid="sample-frames">
+                      {t('samples.frames', {count: sample.frame_count})} ·{' '}
+                    </span>
+                  )}
                   {t('samples.labels', {count})}
                 </span>
               </button>

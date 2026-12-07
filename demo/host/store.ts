@@ -40,8 +40,13 @@ export const DATASET_ID = 'local';
 export interface DemoState {
   /** 놓은 순서. 이전 · 다음 샘플 이동이 이 순서를 따른다. */
   samples: Sample[];
-  /** 샘플 id → 놓은 원본. 편집기가 `getSampleContent` 로 받는다. */
+  /** 샘플 id → 놓은 원본. 편집기가 `getSampleContent` 로 받는다. 시퀀스는 zip 이거나 없다(폴더). */
   files: Record<string, File>;
+  /**
+   * 시퀀스 샘플 id → 프레임마다 원본을 읽는 함수(`metadata.frames` 와 같은 순서). 편집기가
+   * `sequence.getSampleFrameContent` 로 받는다. zip 의 항목은 읽을 때 푼다.
+   */
+  frameSources: Record<string, ReadonlyArray<() => Promise<Blob>>>;
   classes: ClassRow[];
   /** 샘플 id → 어노테이션 행. */
   annotations: Record<string, AnnotationRow[]>;
@@ -70,6 +75,7 @@ export interface DemoState {
 export const EMPTY_STATE: DemoState = {
   samples: [],
   files: {},
+  frameSources: {},
   classes: [],
   annotations: {},
   dimensions: {},

@@ -295,26 +295,36 @@ Phase 0 에서 채운다. 이후 관문마다 이 값과 비교한다.
 
 ## Phase 7 — 데모: zip · 폴더 받기와 host 묶음 (관문)
 
-- [ ] `demo/intake/zip-index.ts`: `Blob` 의 중앙 디렉터리만 읽어 항목 목록을 만들고, 항목은 필요할 때 읽는다(저장만 한
+- [x] `demo/intake/zip-index.ts`: `Blob` 의 중앙 디렉터리만 읽어 항목 목록을 만들고, 항목은 필요할 때 읽는다(저장만 한
       항목은 잘라 내고, 압축한 항목은 `DecompressionStream`). 늦게 읽는 모듈에서만 가져온다
-- [ ] `demo/intake/ingest.ts`: zip 은 시퀀스 하나로 넣는다(포인트 클라우드 항목을 자연 정렬). `coord.npy` 가 있거나
-      프레임이 없으면 건너뛴다
-- [ ] `demo/chrome/files.ts`: 놓은 것을 "낱개 파일" 과 "폴더별 파일" 로 나눠 돌려준다. 낱개 파일의 결과는 지금과 같다
-- [ ] 묻기 창: 포인트 클라우드가 2개 이상 든 폴더가 있으면 "파일마다 샘플 / 폴더마다 시퀀스" 를 한 번 묻는다. 닫으면
-      넣지 않는다
-- [ ] `demo/host/actions.ts` · `store.ts`: 시퀀스 샘플 행(`frame_count` · `metadata.frames` · `metadata.fps`)과 프레임
-      원본을 둔다. 같은 이름은 지금처럼 건너뛴다. 모두 지우기가 함께 비운다
-- [ ] `demo/host/host.ts`: `sequence` 묶음을 준다
-- [ ] 샘플 목록에 프레임 수를 보인다
-- [ ] CVP: 쓰기 · 읽기의 꼴은 그대로다(`frame_index` · `track_id` 는 이미 오간다). 시퀀스 샘플의 왕복 시험을 더한다
-- [ ] `e2e-tests/files/make.mjs`: 작은 시퀀스 `seq.zip`(프레임 5개, 프레임마다 점 수가 다르다)을 만들고 결과를 커밋한다
-- [ ] 시험: zip 색인(저장 · 압축 · 깨진 파일 · ZIP64 거절), 받기(zip · 폴더 두 선택 · 낱개), host 의
+- [x] `demo/intake/ingest.ts`: zip 은 시퀀스 하나로 넣는다(포인트 클라우드 항목을 자연 정렬). `coord.npy` 가 있거나
+      프레임이 없으면 건너뛴다. `__MACOSX/` 와 숨은 파일은 프레임에서 뺀다. 건너뛴 까닭은 `noFrames` · `badZip` ·
+      `zip64` · `encrypted` 를 더했고, Pointcept 묶음은 지금처럼 `unsupported` 다. 파일 고르기 창도 `.zip` 을 받는다
+- [x] `demo/chrome/files.ts`: 놓은 것을 "낱개 파일" 과 "폴더별 파일" 로 나눠 돌려준다. 낱개 파일의 결과는 지금과 같다
+      (`dropFromDataTransfer` 가 놓은 순서대로 `File | {name, files: {path, file}[]}` 를 준다. `filesFromDataTransfer`
+      는 이를 펼친 것이라 Phase 0 의 시험이 그대로 통과한다)
+- [x] 묻기 창: 포인트 클라우드가 2개 이상 든 폴더가 있으면 "파일마다 샘플 / 폴더마다 시퀀스" 를 한 번 묻는다. 닫으면
+      넣지 않는다. 창은 `demo/chrome/FolderChoiceDialog.tsx` 이고 첫 화면에 둔다(늦게 읽으면 대화상자 코드가 공유
+      덩어리로 갈라져 첫 화면 요청이 하나 는다). 포인트 클라우드가 1개 이하인 폴더는 묻지 않고 지금처럼 펼친다
+- [x] `demo/host/actions.ts` · `store.ts`: 시퀀스 샘플 행(`frame_count` · `metadata.frames` · `metadata.fps`)과 프레임
+      원본을 둔다. 같은 이름은 지금처럼 건너뛴다. 모두 지우기가 함께 비운다(`addSequences`, 스토어의
+      `frameSources`: 샘플 id → 프레임마다 읽는 함수. zip 이면 `files` 에 zip 원본도 둔다)
+- [x] `demo/host/host.ts`: `sequence` 묶음을 준다
+- [x] 샘플 목록에 프레임 수를 보인다
+- [x] CVP: 쓰기 · 읽기의 꼴은 그대로다(`frame_index` · `track_id` 는 이미 오간다). 시퀀스 샘플의 왕복 시험을 더한다
+- [x] `e2e-tests/files/make.mjs`: 작은 시퀀스 `seq.zip`(프레임 5개, 프레임마다 점 수가 다르다)을 만들고 결과를 커밋한다
+- [x] 시험: zip 색인(저장 · 압축 · 깨진 파일 · ZIP64 거절), 받기(zip · 폴더 두 선택 · 낱개), host 의
       `getSampleFrameContent`
-- [ ] E2E `e2e-tests/sequence.spec.ts`: zip 을 놓으면 샘플 하나가 생기고 시간줄이 보인다, → 로 넘기면 점 수가 바뀌고
+- [x] E2E `e2e-tests/sequence.spec.ts`: zip 을 놓으면 샘플 하나가 생기고 시간줄이 보인다, → 로 넘기면 점 수가 바뀌고
       확대율은 그대로다, Space 로 재생하면 끝에서 멈춘다, 콘솔 오류 0. 폴더 놓기는 단위 시험으로 본다
-- [ ] `docs/guides/demo-app.md` 의 "흐름" · "host 포트 구현" 을 고친다
-- [ ] format · lint · build · `./test run` · `./check-all.sh`(첫 화면 덩어리 크기를 기준선과 비교한다)
-- [ ] 체크리스트 갱신, `/git-commit` — `feat(demo): Open zips and folders as sequences`
+- [x] `docs/guides/demo-app.md` 의 "흐름" · "host 포트 구현" 을 고친다
+- [x] 캔버스: E2E 가 프레임을 넘기면 확대율 표시가 100% → 101% 로 바뀌는 것을 잡았다(표시 · 확대 한도 · 표식 크기의
+      기준인 점 구름 중심 · 반지름을 프레임마다 다시 쟀다). 그리드처럼 시퀀스는 첫 프레임의 값을 지킨다(`fit` 일 때만
+      정한다). 단일 클라우드는 늘 `fit` 이라 그대로다. `PointCloudInfo.boundingRadius` 는 그 프레임의 값을 알린다
+- [x] format · lint · build · `./test run` · `./check-all.sh`(첫 화면 덩어리 크기를 기준선과 비교한다). 시험 lib·demo
+      869·82 = 951, E2E 17. 첫 화면 `index` 269,860 → 272,814 B(+2,954 B, 묻기 창 · 놓기 나누기 · 문구), `react`
+      그대로, 덩어리 수 그대로. `EditorScreen` 644,000 B
+- [x] 체크리스트 갱신, `/git-commit` — `feat(demo): Open zips and folders as sequences`
 
 ## Phase 8 — 트랙 · 키프레임 · 보간 편집 (관문)
 

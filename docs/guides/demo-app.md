@@ -5,17 +5,17 @@
 
 ## 구조
 
-| 자리                    | 내용                                                                                                                               |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `demo/App.tsx`          | 화면 하나(라우터 없음). 위 띠 · 빈 화면 · 샘플 목록 또는 편집기 · 지우기 확인 · 놓기 덮개 · 토스트를 조립한다                      |
-| `demo/EditorScreen.tsx` | 편집기 화면. 처음 샘플을 열 때 늦게 읽는다(`React.lazy`). 편집기 문구 묶음(`editor3dI18n`)도 이때 등록한다                         |
-| `demo/host/`            | 메모리 스토어(`store.ts`) · 변경 동작(`actions.ts`) · host 포트 구현(`host.ts`) · 메모리 변경(`mutation.ts`) · 옥트리(`octree.ts`) |
-| `demo/intake/`          | 포인트 클라우드 가리기(`pointcloud.ts`), 놓인 파일 넣기(`ingest.ts`), 데모 샘플(`samples.ts` · `demo-samples.ts`)                  |
-| `demo/cvp/`             | CVP 매니페스트 쓰기(`build.ts`) · 읽기(`parse.ts`)                                                                                 |
-| `demo/presets/`         | 내장 키포인트 프리셋. labeling.cvp.run 의 템플릿 사본(`templates.ts`) 가운데 3D 인 것(`index.ts`)                                  |
-| `demo/chrome/`          | 위 띠(CVP 로고 · 언어 · 테마 · 저장소) · 샘플 고르기 · 빈 화면 · 샘플 목록 · 놓기 · 내려받기 · 테마 · 떠나기 확인                  |
-| `demo/ui/`              | 단추 · 대화상자 · 입력 칸 · 선택 상자(라이브러리의 `ui/` 는 공개 진입점이 아니라 데모가 사본을 둔다)                               |
-| `demo/i18n/`            | 데모 문구(`demo` 네임스페이스, ko · en)와 편집기 문구 등록 함수(`registerEditorStrings`)                                           |
+| 자리                    | 내용                                                                                                                                        |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `demo/App.tsx`          | 화면 하나(라우터 없음). 위 띠 · 빈 화면 · 샘플 목록 또는 편집기 · 지우기 확인 · 놓기 덮개 · 토스트를 조립한다                               |
+| `demo/EditorScreen.tsx` | 편집기 화면. 처음 샘플을 열 때 늦게 읽는다(`React.lazy`). 편집기 문구 묶음(`editor3dI18n`)도 이때 등록한다                                  |
+| `demo/host/`            | 메모리 스토어(`store.ts`) · 변경 동작(`actions.ts`) · host 포트 구현(`host.ts`) · 메모리 변경(`mutation.ts`) · 옥트리(`octree.ts`)          |
+| `demo/intake/`          | 포인트 클라우드 가리기(`pointcloud.ts`), 놓인 파일 넣기(`ingest.ts`), zip 색인(`zip-index.ts`), 데모 샘플(`samples.ts` · `demo-samples.ts`) |
+| `demo/cvp/`             | CVP 매니페스트 쓰기(`build.ts`) · 읽기(`parse.ts`)                                                                                          |
+| `demo/presets/`         | 내장 키포인트 프리셋. labeling.cvp.run 의 템플릿 사본(`templates.ts`) 가운데 3D 인 것(`index.ts`)                                           |
+| `demo/chrome/`          | 위 띠(CVP 로고 · 언어 · 테마 · 저장소) · 샘플 고르기 · 빈 화면 · 샘플 목록 · 놓기 · 폴더 묻기 · 내려받기 · 테마 · 떠나기 확인               |
+| `demo/ui/`              | 단추 · 대화상자 · 입력 칸 · 선택 상자(라이브러리의 `ui/` 는 공개 진입점이 아니라 데모가 사본을 둔다)                                        |
+| `demo/i18n/`            | 데모 문구(`demo` 네임스페이스, ko · en)와 편집기 문구 등록 함수(`registerEditorStrings`)                                                    |
 
 ## 흐름
 
@@ -28,10 +28,17 @@
 4. 샘플 행은 labeling.cvp.run 의 업로드가 만드는 값과 같다: `sample_type` 은 `point_cloud`, 폭 · 높이 · 길이 ·
    `frame_count` 는 비우고 `metadata` 는 빈 객체다. 샘플 이름은 파일 이름이고, 같은 이름은 건너뛴다(폴더 안의
    경로는 쓰지 않는다)
-5. 클래스는 편집기가 만들고 고친다(도구를 눌렀는데 맞는 클래스가 없으면 만들기 창이 뜬다). 3D 키포인트 클래스는
+5. 시퀀스(라이다 시계열, [host 포트](host-port.md) 의 "시퀀스"): zip 하나는 시퀀스 하나다. `zip-index.ts` 가 zip 의
+   중앙 디렉터리만 읽어 항목 목록을 만들고, 안의 포인트 클라우드를 경로의 자연 정렬(`2` 가 `10` 앞)로 프레임에 둔다.
+   항목은 편집기가 그 프레임을 받을 때 푼다(저장은 잘라 내고, deflate 는 `DecompressionStream`). ZIP64 · 암호 ·
+   다른 압축은 받지 않는다. `coord.npy` 가 든 zip(Pointcept 묶음)과 포인트 클라우드가 없는 zip 은 건너뛴다.
+   포인트 클라우드가 2개 이상 든 폴더를 놓으면 "파일마다 샘플 / 폴더마다 시퀀스" 를 묻는다(닫으면 넣지 않는다).
+   시퀀스 샘플 행은 `frame_count`(프레임 수) · `metadata.frames`(프레임마다 `{name}`) · `metadata.fps`(10)를 채운다.
+   이름은 zip 이름 또는 폴더 이름이다. 샘플 목록은 프레임 수를 함께 보인다
+6. 클래스는 편집기가 만들고 고친다(도구를 눌렀는데 맞는 클래스가 없으면 만들기 창이 뜬다). 3D 키포인트 클래스는
    내장 프리셋(Human3.6M · InterHand2.6M)에서 뼈대를 고른다. 프리셋 관리 화면은 없다
-6. 편집기의 뒤로 가기와 위 띠 고르기의 첫 항목은 샘플 목록(이름 · 라벨 수)으로 간다. 3D 는 썸네일이 없다
-7. 편집기가 저장하면(Ctrl+S · 저장 단추 · 30초 자동 저장) 스토어의 어노테이션 · 치수선 · 가이드가 바뀌고 "내보내지
+7. 편집기의 뒤로 가기와 위 띠 고르기의 첫 항목은 샘플 목록(이름 · 라벨 수)으로 간다. 3D 는 썸네일이 없다
+8. 편집기가 저장하면(Ctrl+S · 저장 단추 · 30초 자동 저장) 스토어의 어노테이션 · 치수선 · 가이드가 바뀌고 "내보내지
    않은 작업" 이 켜진다. 이 동안 탭을 닫거나 새로 고치면 브라우저가 묻는다. "모두 내보내기" 가 이를 끈다("이 샘플
    내보내기" 는 끄지 않는다)
 
@@ -75,12 +82,13 @@ labeling.cvp.run 의 공식 데이터셋(`public/official/`)에서 옮겼고, �
 | `useSampleThumbnailUrl`                                                           | 늘 null(3D 썸네일은 서버가 그린다)                                                                         |
 | `usePrefetchNeighbor` · `useRefreshAnnotations`                                   | 아무것도 하지 않는다                                                                                       |
 | `getSampleContent`                                                                | 놓은 `File` 을 그대로 준다                                                                                 |
+| `sequence.getSampleFrameContent`                                                  | 시퀀스 프레임의 원본. zip 은 그 항목을 풀어 주고, 폴더는 놓은 `File` 을 준다(`frameSources`)               |
 | `useCreateClass` · `useUpdateClass`                                               | 이름이 비었거나 겹치면 번역된 문구로 던진다(편집기가 토스트로 띄운다)                                      |
 | `useUpdateSample`                                                                 | 이름 · `metadata` 를 바꾼다(텍스처 정합)                                                                   |
 | `useSampleDimensions` · `useSampleGuides` · `useReplaceSample{Dimensions,Guides}` | 샘플별로 통째로 바꾼다. 사용자가 하나라 `expectedUpdatedAt` 은 보지 않는다                                 |
 | `useUploadSampleTexture` · `useDeleteSampleTexture` · `getSampleTexture`          | 열린 샘플에 이미지 `File` 을 붙이고 `metadata.texture` 를 적는다. 붙일 때마다 `storage_key` 가 새로 바뀐다 |
 | `useUploadSampleOctree` · `useDeleteSampleOctree` · `octreeUrl`                   | 아래 "옥트리"                                                                                              |
-| `issues` · `tags` · `sampleStatus` · `thumbnail`                                  | 주지 않는다. 편집기가 해당 화면을 감춘다                                                                   |
+| `issues` · `tags` · `sampleStatus` · `thumbnail`                                  | 주지 않는다. 편집기가 해당 화면을 감춘다(`sequence` 만 준다)                                               |
 
 ## 옥트리
 
@@ -121,7 +129,7 @@ ESLint `no-restricted-imports` 가 편집 중에 알리고, `src/boundary.test.t
 
 ## 덩어리
 
-첫 화면(빈 화면 · 샘플 목록)은 React 와 데모 코드(~270 kB, 위 띠의 Radix Select 를 품는다)만 받는다. 편집기 화면 · three · dnd-kit 은 처음 샘플을
+첫 화면(빈 화면 · 샘플 목록)은 React 와 데모 코드(~273 kB, 위 띠의 Radix Select 와 폴더 묻기 창을 품는다)만 받는다. zip 색인은 받기 모듈(`ingest.ts`)과 함께 처음 놓을 때 받는다. 편집기 화면 · three · dnd-kit 은 처음 샘플을
 열 때 받는다. 그래서 첫 화면이 읽는 모듈(`demo/i18n/` 등)은 라이브러리를 가져오지 않는다. 덩어리 나누기는
 `package.json` 의 `config.demoChunks` 에 둔다(`vite.config.ts` 는 세 저장소에서 같은 파일이고
 `scripts/package-info.mjs` 가 이 값을 `codeSplitting.groups` 로 바꾼다). React 를 먼저 떼어 내고(그러지 않으면 뒤

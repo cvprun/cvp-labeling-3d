@@ -35,7 +35,9 @@
   "samples": {
     "title": "샘플 목록",
     "labels_one": "라벨 {{count}}개",
-    "labels_other": "라벨 {{count}}개"
+    "labels_other": "라벨 {{count}}개",
+    "frames_one": "{{count}} 프레임",
+    "frames_other": "{{count}} 프레임"
   },
   "intake": {
     "added_one": "샘플 {{count}}개를 더했습니다.",
@@ -51,7 +53,11 @@
     "nothing": "열 수 있는 파일이 없습니다.",
     "reason": {
       "unsupported": "모르는 형식",
-      "notCvp": "CVP 파일이 아님"
+      "notCvp": "CVP 파일이 아님",
+      "noFrames": "포인트 클라우드가 없음",
+      "badZip": "zip 을 읽지 못함",
+      "zip64": "ZIP64 는 받지 않음",
+      "encrypted": "암호가 걸림"
     },
     "extras_one": "치수선 · 가이드 {{count}}개를 불러왔습니다.",
     "extras_other": "치수선 · 가이드 {{count}}개를 불러왔습니다."
@@ -87,5 +93,11 @@
       "redwood": "Redwood 실내 스캔의 거실 한 조각. 색이 있는 점 11만 개입니다.",
       "pandaset": "자율주행 차량의 라이다 한 바퀴(점 6만 개)와 점별 분류 20종 · 큐보이드 47개 라벨."
     }
+  },
+  "folderChoice": {
+    "title": "폴더 넣는 방법",
+    "description": "폴더({{folders}})에 포인트 클라우드가 여럿 있습니다. 파일마다 샘플로 넣거나, 폴더마다 시퀀스 하나로 넣을 수 있습니다.",
+    "perFile": "파일마다 샘플",
+    "perFolder": "폴더마다 시퀀스"
   }
 }

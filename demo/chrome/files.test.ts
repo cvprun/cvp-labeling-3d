@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-import {filesFromDataTransfer, hasFiles} from '~/chrome/files';
+import {dropFromDataTransfer, filesFromDataTransfer, hasFiles} from '~/chrome/files';
 
 /** `webkitGetAsEntry` 가 돌려주는 항목의 대역. 폴더는 `readEntries` 를 두 번에 나눠 준다. */
 function fileEntry(file: File): FileSystemFileEntry {
@@ -73,6 +73,30 @@ describe('filesFromDataTransfer', () => {
       '001.pcd',
       'labels.json',
       'scan.ply',
+    ]);
+  });
+});
+
+describe('dropFromDataTransfer', () => {
+  it('keeps the drop order and gives each folder its files with relative paths', async () => {
+    const a = file('000.pcd');
+    const b = file('001.pcd');
+    const loose = file('scan.ply');
+    const items = await dropFromDataTransfer(
+      transfer([
+        {file: loose, entry: fileEntry(loose)},
+        {entry: dirEntry('seq', [fileEntry(a), dirEntry('more', [fileEntry(b)])])},
+      ])
+    );
+    expect(items).toEqual([
+      loose,
+      {
+        name: 'seq',
+        files: [
+          {path: '000.pcd', file: a},
+          {path: 'more/001.pcd', file: b},
+        ],
+      },
     ]);
   });
 });

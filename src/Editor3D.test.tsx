@@ -644,7 +644,9 @@ describe('Editor3D', () => {
       expect(useAnnotationEditor.getState().currentFrame).toBe(2);
       // 끝에서 다시 누르면 처음부터 돈다(빠르게 돌아 다시 끝에 닿을 수 있어 지나간 프레임을 기록한다).
       const visited: number[] = [];
-      const stop = useAnnotationEditor.subscribe(state => visited.push(state.currentFrame));
+      const stop = useAnnotationEditor.subscribe(state =>
+        visited.push(state.currentFrame)
+      );
       await userEvent.click(screen.getByRole('button', {name: 'annotate.framePlay'}));
       stop();
       expect(visited[0]).toBe(0);

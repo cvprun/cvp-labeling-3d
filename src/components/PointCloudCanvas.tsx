@@ -4592,12 +4592,16 @@ function PointCloudCanvasInner(
     pointsRef.current = points;
 
     geometry.computeBoundingSphere();
-    const sphere = geometry.boundingSphere!;
-    const radius = sphere.radius || 1;
-    const center = sphere.center;
-    cloudCenterRef.current = {x: center.x, y: center.y, z: center.z};
-    cloudRadiusRef.current = radius;
-    setCloudRadius(radius);
+    // 중심 · 반지름은 확대율 표시 · 확대 한도 · 표식 크기의 기준이다. 시퀀스는 첫 프레임의 값을 지킨다(프레임을
+    // 넘길 때 카메라가 그대로인데 확대율이 바뀌지 않게).
+    if (cloud.fit) {
+      const sphere = geometry.boundingSphere!;
+      const radius = sphere.radius || 1;
+      const center = sphere.center;
+      cloudCenterRef.current = {x: center.x, y: center.y, z: center.z};
+      cloudRadiusRef.current = radius;
+      setCloudRadius(radius);
+    }
     geometry.computeBoundingBox();
     const bbox = geometry.boundingBox;
     cloudBoxRef.current = bbox
@@ -4610,6 +4614,7 @@ function PointCloudCanvasInner(
     if (cloud.fit) rebuildGridRef.current();
 
     if (cloud.fit) {
+      const radius = cloudRadiusRef.current;
       fitMainCamera(
         ctx.camera,
         ctx.controls,
@@ -4647,7 +4652,7 @@ function PointCloudCanvasInner(
       hasIntensity: !!intensityRef.current,
       hasClassification: !!classificationRef.current,
       hasUv: !!uvRef.current,
-      boundingRadius: radius,
+      boundingRadius: geometry.boundingSphere?.radius || 1,
     };
     if (cloud.fit) onCloudLoadedRef.current?.(info);
     if (cloud.frameIndex !== undefined)

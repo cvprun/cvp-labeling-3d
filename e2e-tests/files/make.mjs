@@ -7,12 +7,14 @@
  *   (분류: 바닥 2 · 상자 6), NPY 는 float32 (N, 3), XYZ 는 공백으로 나눈 xyz
  * - photo.png: 텍스처로 붙일 8 × 8 RGB 이미지
  * - scan.e57: 모르는 형식(데모가 건너뛴다)
+ * - seq.zip: 시퀀스 하나. 프레임 5개(`seq/000.xyz` … `seq/004.xyz`, deflate). 바닥 21 × 21 = 441개에 프레임 i 마다
+ *   x 로 움직이는 막대 (i + 1) × 20 개를 더해 점 수가 프레임마다 다르다(461 · 481 · 501 · 521 · 541)
  */
 import {Buffer} from 'node:buffer';
 import {writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {stdout} from 'node:process';
-import {crc32, deflateSync} from 'node:zlib';
+import {crc32, deflateRawSync, deflateSync} from 'node:zlib';
 
 const DIR = import.meta.dirname;
 const write = (name, data) => writeFileSync(join(DIR, name), data);
@@ -171,4 +173,62 @@ write('scene.xyz', lines(points.map(xyz)));
 
 write('scan.e57', 'ASTM-E57 placeholder\n');
 
+/** 저장(0) 대신 deflate(8)로 담은 zip. 시각은 0(1980-01-01)으로 두어 다시 만들어도 같다. */
+function zip(entries) {
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const {name, data} of entries) {
+    const raw = Buffer.from(data);
+    const body = deflateRawSync(raw, {level: 9});
+    const fileName = Buffer.from(name);
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(20, 4);
+    head.writeUInt16LE(8, 8);
+    head.writeUInt16LE(0x21, 12); // 1980-01-01
+    head.writeUInt32LE(crc32(raw), 14);
+    head.writeUInt32LE(body.length, 18);
+    head.writeUInt32LE(raw.length, 22);
+    head.writeUInt16LE(fileName.length, 26);
+    parts.push(head, fileName, body);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(20, 4);
+    entry.writeUInt16LE(20, 6);
+    entry.writeUInt16LE(8, 10);
+    entry.writeUInt16LE(0x21, 14);
+    entry.writeUInt32LE(crc32(raw), 16);
+    entry.writeUInt32LE(body.length, 20);
+    entry.writeUInt32LE(raw.length, 24);
+    entry.writeUInt16LE(fileName.length, 28);
+    entry.writeUInt32LE(offset, 42);
+    central.push(entry, fileName);
+    offset += 30 + fileName.length + body.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...parts, directory, end]);
+}
+
+const frames = [0, 1, 2, 3, 4].map(i => {
+  const rows = [];
+  for (let a = 0; a <= 20; a++) {
+    for (let b = 0; b <= 20; b++) rows.push(`${a * 0.5 - 5} ${b * 0.5 - 5} 0`);
+  }
+  for (let k = 0; k < (i + 1) * 20; k++) rows.push(`${i - 2} 0 ${0.1 + k * 0.02}`);
+  return {
+    name: `seq/${String(i).padStart(3, '0')}.xyz`,
+    data: lines(rows),
+    count: rows.length,
+  };
+});
+write('seq.zip', zip(frames));
+
 stdout.write(`scene.* ${n} points\n`);
+stdout.write(`seq.zip ${frames.map(f => f.count).join(' / ')} points\n`);
