@@ -312,6 +312,125 @@ describe('Editor3D', () => {
     );
   });
 
+  describe('single cloud (pinned before sequences)', () => {
+    const tracked = row({
+      id: 'row-tracked',
+      class_id: 'class-box',
+      geometry_type: 'cuboid',
+      geometry: {position: [1, 2, 3], dimensions: [4, 5, 6], rotation: [0, 0.5, 0]},
+      frame_index: 7,
+      track_id: 'track-1',
+    });
+    const point = row({
+      id: 'row-point',
+      class_id: 'class-point',
+      geometry_type: 'point_3d',
+      geometry: {x: 1, y: 2, z: 3},
+      frame_index: 2,
+      track_id: null,
+      is_locked: true,
+    });
+    const TRACKED_ROWS = {data: [tracked, point], isLoading: false};
+
+    it('opens the cloud from getSampleContent once and hands its bytes to the canvas', async () => {
+      const content = vi.fn(() => Promise.resolve(CONTENT));
+      await renderReady(makeHost({getSampleContent: content}));
+      await waitFor(() =>
+        expect((canvas.props as {data?: ArrayBuffer}).data).toBeInstanceOf(ArrayBuffer)
+      );
+      expect((canvas.props as {fileName?: string}).fileName).toBe('scan.ply');
+      expect(content).toHaveBeenCalledTimes(1);
+      expect(content.mock.calls[0]).toEqual(
+        expect.arrayContaining(['dataset-1', 'sample-1'])
+      );
+    });
+
+    it('draws every shape row whatever its frame and saves its frame and track back', async () => {
+      const replace = vi.fn(
+        (vars: {sampleId: string; items: ReplaceAnnotationsItem[]}) =>
+          Promise.resolve(vars.items.map((_, i) => row({id: `saved-${i}`})))
+      );
+      await renderReady(
+        makeHost({
+          useAnnotations: () => TRACKED_ROWS,
+          useReplaceAnnotations: () => ({
+            mutate: () => {},
+            mutateAsync: replace,
+            isPending: false,
+          }),
+        })
+      );
+      await waitFor(() =>
+        expect(
+          (canvas.props as {annotations?: Array<{id: string}>}).annotations?.map(
+            a => a.id
+          )
+        ).toEqual(['row-tracked', 'row-point'])
+      );
+
+      await userEvent.keyboard('{Control>}s{/Control}');
+      await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+      expect(replace.mock.calls[0][0]).toEqual({
+        sampleId: 'sample-1',
+        items: [
+          {
+            classId: 'class-box',
+            geometryType: 'cuboid',
+            geometry: tracked.geometry,
+            isLocked: false,
+            isHidden: false,
+            frameIndex: 7,
+            trackId: 'track-1',
+          },
+          {
+            classId: 'class-point',
+            geometryType: 'point_3d',
+            geometry: point.geometry,
+            isLocked: true,
+            isHidden: false,
+            frameIndex: 2,
+            trackId: null,
+          },
+        ],
+      });
+    });
+
+    it.each([' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'n', 'N'])(
+      'leaves the key %j alone',
+      async key => {
+        await renderReady(makeHost({useAnnotations: () => TRACKED_ROWS}));
+        await waitFor(() =>
+          expect(useAnnotationEditor.getState().annotations).toHaveLength(2)
+        );
+        act(() => useAnnotationEditor.getState().setSelection(['row-tracked']));
+        const before = useAnnotationEditor.getState();
+        const snapshot = {
+          activeTool: before.activeTool,
+          selectedIds: before.selectedIds,
+          annotations: before.annotations,
+        };
+        let notPrevented = true;
+        act(() => {
+          notPrevented = window.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key,
+              shiftKey: key === 'N',
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+        });
+        expect(notPrevented).toBe(true);
+        const after = useAnnotationEditor.getState();
+        expect({
+          activeTool: after.activeTool,
+          selectedIds: after.selectedIds,
+          annotations: after.annotations,
+        }).toEqual(snapshot);
+      }
+    );
+  });
+
   it('옥트리 스트리밍 중에는 세그멘테이션 도구를 끈다', async () => {
     await renderReady(makeHost({useSample: () => STREAMING_SAMPLE_QUERY}));
     const lasso = await screen.findByRole('button', {

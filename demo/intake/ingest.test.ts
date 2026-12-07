@@ -31,6 +31,23 @@ describe('ingestFiles', () => {
     ]);
   });
 
+  it('adds each loose point cloud as its own single-cloud sample', async () => {
+    const store = createStore<DemoState>(EMPTY_STATE);
+    const summary = await ingestFiles(store, [
+      ply('000.ply'),
+      ply('001.ply'),
+      ply('002.ply'),
+    ]);
+    expect(summary.added).toBe(3);
+    expect(
+      store.getState().samples.map(s => [s.name, s.frame_count, s.metadata])
+    ).toEqual([
+      ['000.ply', null, {}],
+      ['001.ply', null, {}],
+      ['002.ply', null, {}],
+    ]);
+  });
+
   it('skips names already in use', async () => {
     const store = createStore<DemoState>(EMPTY_STATE);
     await ingestFiles(store, [ply('a.ply')]);

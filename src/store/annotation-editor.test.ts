@@ -297,6 +297,68 @@ describe('annotation-editor store', () => {
     expect(s.isDirty).toBe(true);
   });
 
+  describe('frame and track of new objects (single cloud)', () => {
+    const SOURCE = {
+      id: 'srv-1',
+      sample_id: 'prev',
+      class_id: 'c1',
+      geometry_type: 'cuboid' as const,
+      geometry: {
+        position: [1, 2, 0] as [number, number, number],
+        dimensions: [1, 1, 1] as [number, number, number],
+        rotation: [0, 0, 0] as [number, number, number],
+      },
+      frame_index: 4,
+      track_id: 'track-1',
+      is_locked: false,
+      is_hidden: false,
+      sort_order: 0,
+      created_by: null,
+      created_at: '',
+      updated_at: '',
+    };
+    const frames = () =>
+      useAnnotationEditor
+        .getState()
+        .annotations.map(a => [a.frameIndex ?? null, a.trackId ?? null]);
+
+    it('draws, pastes and duplicates a fresh object without frame or track', () => {
+      const store = useAnnotationEditor.getState();
+      store.addAnnotation({
+        classId: 'c1',
+        geometryType: 'point_3d',
+        geometry: {x: 0, y: 0, z: 0},
+      });
+      store.copySelection();
+      useAnnotationEditor.getState().pasteClipboard();
+      useAnnotationEditor.getState().duplicateSelection();
+      expect(frames()).toEqual([
+        [null, null],
+        [null, null],
+        [null, null],
+      ]);
+    });
+
+    it('clones the previous sample without frame or track', () => {
+      useAnnotationEditor.getState().cloneFromPrevious([SOURCE]);
+      expect(frames()).toEqual([[null, null]]);
+    });
+
+    it('keeps the loaded frame and track on a pasted or duplicated copy', () => {
+      useAnnotationEditor.getState().loadAnnotations([SOURCE]);
+      useAnnotationEditor.getState().setSelection(['srv-1']);
+      useAnnotationEditor.getState().copySelection();
+      useAnnotationEditor.getState().pasteClipboard();
+      useAnnotationEditor.getState().setSelection(['srv-1']);
+      useAnnotationEditor.getState().duplicateSelection();
+      expect(frames()).toEqual([
+        [4, 'track-1'],
+        [4, 'track-1'],
+        [4, 'track-1'],
+      ]);
+    });
+  });
+
   it('cloneFromPrevious is a no-op for an empty source', () => {
     const newIds = useAnnotationEditor.getState().cloneFromPrevious([]);
     expect(newIds).toEqual([]);

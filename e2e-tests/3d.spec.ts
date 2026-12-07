@@ -13,6 +13,8 @@ interface Cvp {
     class_name: string;
     geometry_type: string;
     geometry: Record<string, unknown>;
+    frame_index: number | null;
+    track_id: string | null;
   }[];
   x_labeling_3d: Record<
     string,
@@ -394,6 +396,57 @@ test('opens the PandaSet LiDAR sample with its labels', async ({page}) => {
     timeout: 20_000,
   });
   await expect(objectCount(page)).toHaveText('47 오브젝트');
+});
+
+/** 바닥줄의 배율 단추(`100%`). */
+const zoomReadout = (page: Page) =>
+  page.locator('footer').getByRole('button', {name: /^\d+%$/});
+
+test('keeps a single cloud free of sequence controls and frames', async ({page}) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture('scene.ply'));
+  await expect(pointStats(page)).toHaveText('2,407 점 · 0 라벨됨');
+  await expect(page.getByRole('region', {name: '시간줄'})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: '재생'})).toHaveCount(0);
+
+  await createClassFromTool(page, '큐보이드 (B)', 'box');
+  await drag(page, [0.6, 0.3], [0.68, 0.42]);
+  await expect(objectCount(page)).toHaveText('1 오브젝트');
+  await page.getByRole('button', {name: '선택 (V)'}).click();
+
+  // 시퀀스의 키를 눌러도 단일 클라우드에서는 아무 일도 없다.
+  const zoom = await zoomReadout(page).innerText();
+  for (const key of ['Space', 'ArrowRight', 'ArrowLeft', 'Home', 'End', 'n']) {
+    await page.keyboard.press(key);
+  }
+  await expect(objectCount(page)).toHaveText('1 오브젝트');
+  await expect(pointStats(page)).toHaveText('2,407 점 · 0 라벨됨');
+  await expect(zoomReadout(page)).toHaveText(zoom);
+  await expect(page.getByRole('combobox', {name: '샘플'})).toContainText('scene.ply');
+
+  await save(page);
+  const cvp = await exportAll(page);
+  expect(
+    cvp.annotations.map(a => [a.geometry_type, a.frame_index, a.track_id])
+  ).toEqual([['cuboid', null, null]]);
+});
+
+test('frames the camera again when another sample opens', async ({page}) => {
+  await page.goto('/');
+  await page
+    .getByTestId('file-input')
+    .setInputFiles([fixture('scene.ply'), fixture('grid.laz')]);
+  await expect(pointStats(page)).toHaveText('2,407 점 · 0 라벨됨');
+  const fitted = await zoomReadout(page).innerText();
+  expect(fitted).toBe('100%');
+
+  await zoomReadout(page).click();
+  await page.getByRole('button', {name: '200%', exact: true}).click();
+  await expect(zoomReadout(page)).toHaveText('200%');
+
+  await page.keyboard.press('PageDown');
+  await expect(pointStats(page)).toHaveText('1,600 점 · 0 라벨됨');
+  await expect(zoomReadout(page)).toHaveText(fitted);
 });
 
 test('asks before leaving with unexported work', async ({page}) => {
