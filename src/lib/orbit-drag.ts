@@ -38,6 +38,9 @@ export const ORBIT_PIVOT_MODES: readonly OrbitPivotMode[] = [
 
 export const DEFAULT_ORBIT_PIVOT_MODE: OrbitPivotMode = 'center';
 
+/** 위아래로 끝없이 도는 회전(트랙볼)의 기본값. 끄면 위·아래 끝에서 멈춘다. */
+export const DEFAULT_CONTINUOUS_ROTATION = false;
+
 export function isOrbitPivotMode(value: unknown): value is OrbitPivotMode {
   return (ORBIT_PIVOT_MODES as readonly unknown[]).includes(value);
 }

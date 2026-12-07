@@ -52,7 +52,11 @@ import {useEditorI18n} from '@/i18n/useEditorI18n';
 import {ZOOM_MAX_PCT_RANGE, ZOOM_MIN_PCT_RANGE} from '@/lib/camera-zoom-limits';
 import {formatLength, KNOWN_DIMENSION_UNITS} from '@/lib/dimension-geometry';
 import type {SnapSource} from '@/lib/dimension-snap';
-import {DEFAULT_ORBIT_PIVOT_MODE, type OrbitPivotMode} from '@/lib/orbit-drag';
+import {
+  DEFAULT_CONTINUOUS_ROTATION,
+  DEFAULT_ORBIT_PIVOT_MODE,
+  type OrbitPivotMode,
+} from '@/lib/orbit-drag';
 import type {SegVisibilityMode} from '@/lib/point-cloud-visibility';
 import {cn} from '@/ui/cn';
 import {DISPLAY_DEFAULTS, useAnnotationEditor} from '@/store/annotation-editor';
@@ -732,7 +736,8 @@ function DisplaySettingsPanel({
   const customUnit = customUnitPicked || !isKnownUnit(dimensionUnit);
 
   const showOrthoViews = pointCloud.showOrthoViews ?? true;
-  const continuousRotation = pointCloud.continuousRotation ?? true;
+  const continuousRotation =
+    pointCloud.continuousRotation ?? DEFAULT_CONTINUOUS_ROTATION;
   const orbitPivotMode = pointCloud.orbitPivotMode ?? DEFAULT_ORBIT_PIVOT_MODE;
   const [sliceLow, sliceHigh] = pointCloud.sliceRange;
   const sliced = !near(sliceLow, 0) || !near(sliceHigh, 1);
@@ -779,7 +784,7 @@ function DisplaySettingsPanel({
       (showCommentsToggle && showComments !== DISPLAY_DEFAULTS.showComments),
     camera:
       !showOrthoViews ||
-      !continuousRotation ||
+      continuousRotation !== DEFAULT_CONTINUOUS_ROTATION ||
       orbitPivotMode !== DEFAULT_ORBIT_PIVOT_MODE ||
       zoomMinPct !== DISPLAY_DEFAULTS.zoomMinPct ||
       zoomMaxPct !== DISPLAY_DEFAULTS.zoomMaxPct,
@@ -818,7 +823,7 @@ function DisplaySettingsPanel({
     });
     setGridHeight(null);
     pointCloud.onShowOrthoViewsChange?.(true);
-    pointCloud.onContinuousRotationChange?.(true);
+    pointCloud.onContinuousRotationChange?.(DEFAULT_CONTINUOUS_ROTATION);
     pointCloud.onOrbitPivotModeChange?.(DEFAULT_ORBIT_PIVOT_MODE);
     pointCloud.onSegVisibilityModeChange('all');
     pointCloud.onSliceRangeChange([0, 1]);

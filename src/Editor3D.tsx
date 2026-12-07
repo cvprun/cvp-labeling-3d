@@ -137,6 +137,7 @@ import type {DimensionRenderStyle} from '@/lib/dimension-render';
 import type {SnapCandidate} from '@/lib/dimension-snap';
 import {skeletonSettingsFromPreset} from '@/lib/keypoint-skeleton';
 import {
+  DEFAULT_CONTINUOUS_ROTATION,
   DEFAULT_ORBIT_PIVOT_MODE,
   isOrbitPivotMode,
   type OrbitPivotMode,
@@ -505,10 +506,11 @@ export default function Editor3D({
   });
   // Free 3D orbit that keeps spinning past the vertical poles (persisted).
   const [continuousRotation, setContinuousRotation] = useState(() => {
-    if (typeof window === 'undefined') {
-      return true;
-    }
-    return window.localStorage.getItem(CONTINUOUS_ROTATION_STORAGE_KEY) !== '0';
+    const stored =
+      typeof window === 'undefined'
+        ? null
+        : window.localStorage.getItem(CONTINUOUS_ROTATION_STORAGE_KEY);
+    return stored === null ? DEFAULT_CONTINUOUS_ROTATION : stored === '1';
   });
   // What a 3D rotation drag pivots on (persisted; unknown values fall back).
   const [orbitPivotMode, setOrbitPivotMode] = useState<OrbitPivotMode>(() => {

@@ -27,7 +27,7 @@ function pointCloudControls(
     onSliceRangeChange: vi.fn(),
     showOrthoViews: true,
     onShowOrthoViewsChange: vi.fn(),
-    continuousRotation: true,
+    continuousRotation: false,
     onContinuousRotationChange: vi.fn(),
     orbitPivotMode: 'center',
     onOrbitPivotModeChange: vi.fn(),

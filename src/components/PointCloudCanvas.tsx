@@ -69,6 +69,7 @@ import {layoutSkeleton3D, skeletonFromSettings} from '@/lib/keypoint-skeleton';
 import {cycleVisibility, nodeVisibility} from '@/lib/keypoint-visibility';
 import {
   AxisOrbitDrag,
+  DEFAULT_CONTINUOUS_ROTATION,
   DEFAULT_ORBIT_PIVOT_MODE,
   FreeOrbitDrag,
   isOrbitLockAxis,
@@ -1293,7 +1294,7 @@ function PointCloudCanvasInner(
     gridOpacity = 0.35,
     gridHeight = null,
     showOrthoViews = true,
-    continuousRotation = true,
+    continuousRotation = DEFAULT_CONTINUOUS_ROTATION,
     orbitPivotMode = DEFAULT_ORBIT_PIVOT_MODE,
     zoomLimits,
     onZoomChange,

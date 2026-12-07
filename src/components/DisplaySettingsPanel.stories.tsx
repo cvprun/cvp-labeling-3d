@@ -26,7 +26,7 @@ export const PointCloud: Story = {
       useState<SegVisibilityMode>('all');
     const [sliceRange, setSliceRange] = useState<[number, number]>([0, 1]);
     const [showOrthoViews, setShowOrthoViews] = useState(true);
-    const [continuousRotation, setContinuousRotation] = useState(true);
+    const [continuousRotation, setContinuousRotation] = useState(false);
     const [orbitPivotMode, setOrbitPivotMode] = useState<OrbitPivotMode>('center');
 
     return (
