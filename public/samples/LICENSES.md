@@ -12,6 +12,18 @@
   점 6만 개로 줄이고 0.01 m 로 양자화)을 `scripts/pandaset-sample.mjs` 로 바꿨다. 점(`pandaset-001-040.ply`)은
   Z-up 에서 Y-up 으로 돌렸고, 라벨(`pandaset.cvp.json`)은 원본의 점별 분류(20종)와 큐보이드(47개)다
 
+## PandaSet 시퀀스 (`sequence/`)
+
+- 라이선스: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)(Hugging Face 미러
+  [`georghess/pandaset`](https://huggingface.co/datasets/georghess/pandaset) 의 `pandaset.zip`)
+- 출처 표기: PandaSet by Hesai & Scale AI — sequence 004 frames 0–39, sequence 018 frames 0–39, sequence 115 frames
+  0–39.
+- 파일: `scripts/pandaset-sequences.py` 로 만들었다. 시퀀스마다 회전식 라이다(`d == 0`)의 점 가운데 차량 경로에서
+  40 m 안의 것을 프레임마다 1만 5천 개 뽑아 0.01 m 로 양자화한 LAZ 40개(`pandaset-<번호>.zip`, 압축 없는 zip)와,
+  큐보이드를 트랙의 키프레임으로 줄인 라벨(`pandaset-<번호>.cvp.json`)이다. 115 는 원본의 점별 분류를 프레임마다
+  싣는다. 좌표는 첫 프레임의 차량 위치를 원점으로 옮기고 Z-up 에서 Y-up 으로 돌렸다. 미리보기(`thumbs/`)는 첫
+  프레임을 위에서 본 그림이다
+
 아래 둘은 [labeling.cvp.run](https://labeling.cvp.run) 의 공식 데이터셋과 같고, 원본에서 좌표 · 색만 남겼다.
 
 ## Stanford Bunny (`stanford-bunny/`)

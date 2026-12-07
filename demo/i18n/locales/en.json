@@ -91,7 +91,10 @@
     "sets": {
       "bunny": "The bunny statue scanned at Stanford. 36 thousand points with coordinates only.",
       "redwood": "A fragment of a living room from the Redwood indoor scans. 114 thousand colored points.",
-      "pandaset": "One LiDAR sweep from a self-driving car (60 thousand points) with per-point classes (20 kinds) and 47 cuboids."
+      "pandaset": "One LiDAR sweep from a self-driving car (60 thousand points) with per-point classes (20 kinds) and 47 cuboids.",
+      "pandasetIntersection": "40 LiDAR frames (4 seconds, 15 thousand points each) at an intersection waiting for the light, with 82 cuboid tracks.",
+      "pandasetStreet": "40 LiDAR frames (4 seconds, 15 thousand points each) on a waterfront street full of pedestrians, with 41 cuboid tracks.",
+      "pandasetDriving": "40 LiDAR frames (4 seconds) from a slowly driving car, with per-frame point classes (14 kinds) and 49 cuboid tracks."
     }
   },
   "folderChoice": {

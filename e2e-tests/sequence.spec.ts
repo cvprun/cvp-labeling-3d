@@ -228,3 +228,49 @@ test('keeps point labels per frame through an export and a resume', async ({page
   await page.keyboard.press('ArrowRight');
   await expect(pointStats(page)).toHaveText(`501 점 · ${large} 라벨됨`);
 });
+
+/**
+ * 둘째 줄의 시퀀스 샘플(PandaSet, `scripts/pandaset-sequences.py`): 카드를 눌러 열면 프레임 40개(점 1만 5천 개씩)와
+ * 큐보이드 트랙이 붙는다. 프레임을 넘기고, 재생했다 멈추고, 마지막 프레임으로 간다.
+ */
+test.describe('sequence samples', () => {
+  // 셋 다 소프트웨어 WebGL 에서 무겁다. 한꺼번에 돌면 다른 시험이 시간을 넘기므로 한 일꾼에서 차례로 돈다.
+  test.describe.configure({mode: 'default'});
+
+  for (const sample of [
+    {card: 'PandaSet Intersection', labels: 256, tracks: 82, labeled: '0'},
+    {card: 'PandaSet Street', labels: 296, tracks: 41, labeled: '0'},
+    {card: 'PandaSet Driving', labels: 684, tracks: 49, labeled: '15,000'},
+  ]) {
+    test(`opens the ${sample.card} sequence sample with its tracks`, async ({page}) => {
+      test.slow();
+      await page.goto('/');
+      await page.getByRole('button', {name: new RegExp(`^${sample.card}`)}).click();
+      await expect(
+        page.getByText(`라벨 ${sample.labels}개를 불러왔습니다.`)
+      ).toBeVisible();
+      await expect(frameNumber(page)).toHaveText('0 / 39');
+      await expect(page.getByTestId('sequence-badge')).toHaveText('40 프레임 · 10 Hz');
+      await expect(pointStats(page)).toHaveText(
+        `15,000 점 · ${sample.labeled} 라벨됨`,
+        {
+          timeout: 20_000,
+        }
+      );
+      await expect(trackGroup(page)).toHaveCount(sample.tracks);
+
+      await page.keyboard.press('ArrowRight');
+      await expect(frameNumber(page)).toHaveText('1 / 39');
+      // 재생은 프레임을 다 그린 뒤에만 넘어간다. 헤드리스의 소프트웨어 WebGL 은 느려 몇 프레임만 보고 멈춘다.
+      await page.keyboard.press('Space');
+      await expect(frameNumber(page)).toHaveText(/^([3-9]|[1-3]\d) \/ 39$/, {
+        timeout: 30_000,
+      });
+      await page.keyboard.press('Space');
+      await expect(timeline(page).getByRole('button', {name: '재생'})).toBeVisible();
+      await page.keyboard.press('End');
+      await expect(frameNumber(page)).toHaveText('39 / 39');
+      await expect(pointStats(page)).toHaveText(`15,000 점 · ${sample.labeled} 라벨됨`);
+    });
+  }
+});
