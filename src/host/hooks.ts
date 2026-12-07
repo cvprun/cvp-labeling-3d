@@ -6,6 +6,7 @@ import {useHost} from '@/host/context';
 import type {
   Editor3DHost,
   Editor3DIssuesFeature,
+  Editor3DSequenceFeature,
   Editor3DTagsFeature,
   Editor3DThumbnailFeature,
   HostMutation,
@@ -32,6 +33,7 @@ export interface Editor3DHostFeatures {
   tags: boolean;
   sampleStatus: boolean;
   thumbnail: boolean;
+  sequence: boolean;
 }
 
 export function useHostFeatures(): Editor3DHostFeatures {
@@ -41,6 +43,7 @@ export function useHostFeatures(): Editor3DHostFeatures {
     tags: host.tags !== undefined,
     sampleStatus: host.sampleStatus !== undefined,
     thumbnail: host.thumbnail !== undefined,
+    sequence: host.sequence !== undefined,
   };
 }
 
@@ -274,6 +277,11 @@ export function usePrefetchNeighbor() {
 
 export function useRefreshAnnotations() {
   return useHost().useRefreshAnnotations();
+}
+
+/** 시퀀스 묶음(훅이 아닌 함수). 없으면 null 이고 편집기는 시퀀스를 단일 클라우드로 연다. */
+export function useSequenceFeature(): Editor3DSequenceFeature | null {
+  return useHost().sequence ?? null;
 }
 
 /**

@@ -170,6 +170,20 @@ export interface Editor3DThumbnailFeature {
   useDeleteSampleThumbnail(): HostMutation<{datasetId: string; sampleId: string}>;
 }
 
+/**
+ * 시퀀스: 프레임이 여럿인 포인트 클라우드 샘플(`frame_count` · `metadata.frames`)을 시간줄로 연다. 묶음이 없으면
+ * `frame_count` 가 있어도 단일 클라우드로 연다.
+ */
+export interface Editor3DSequenceFeature {
+  /** 시퀀스의 프레임 하나(`metadata.frames[frameIndex]`)의 원본. 확장자는 그 프레임의 `name` 으로 가린다. */
+  getSampleFrameContent(
+    datasetId: string,
+    sampleId: string,
+    frameIndex: number,
+    onProgress?: (progress: SampleDownloadProgress) => void
+  ): Promise<Blob>;
+}
+
 export interface Editor3DHost {
   // 샘플 · 라벨
   useSample(sampleId: string | undefined): HostQuery<Sample>;
@@ -266,4 +280,5 @@ export interface Editor3DHost {
   tags?: Editor3DTagsFeature;
   sampleStatus?: Editor3DSampleStatusFeature;
   thumbnail?: Editor3DThumbnailFeature;
+  sequence?: Editor3DSequenceFeature;
 }

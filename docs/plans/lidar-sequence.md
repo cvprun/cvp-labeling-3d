@@ -114,7 +114,7 @@ cvp-labeling-2d 의 동영상 라벨링(시간줄 · 트랙 · 키프레임 · �
 
 | 자리                                                   | 이유                           | phase |
 | ------------------------------------------------------ | ------------------------------ | ----- |
-| `scripts/pack-check.mjs` 의 내보내기 목록(있다면)      | 공개 타입이 늘어난다           | 1     |
+| `scripts/pack-check.mjs` 의 내보내기 목록(없었다)      | 공개 타입이 늘어난다           | 1     |
 | `demo/host/host.test.tsx` 의 "묶음을 주지 않는다" 확인 | 데모가 `sequence` 묶음을 준다  | 7     |
 | `demo/intake/ingest.test.ts` 의 zip 건너뛰기(있다면)   | zip 이 시퀀스가 된다           | 7     |
 | `demo/intake/samples.test.ts` · E2E 의 카드 수         | 샘플 카드가 둘째 줄로 늘어난다 | 11    |
@@ -176,18 +176,18 @@ Phase 0 에서 채운다. 이후 관문마다 이 값과 비교한다.
 
 ## Phase 1 — 타입 · 판정 · host 포트
 
-- [ ] `src/lib/sample-meta.ts`: `sampleSequenceMeta(sample)` 를 더한다. `{frameCount, fps, frames}` · `null`(단일) ·
-      잘못된 꼴을 가린다
-- [ ] `src/host/host.ts`: `Editor3DSequenceFeature`(`getSampleFrameContent`)와 선택 묶음 `sequence?` 를 더한다
-- [ ] `src/host/hooks.ts`: `useHostFeatures()` 가 `sequence` 의 있고 없음을 준다
-- [ ] `src/host/fake-host.ts`: 다른 묶음처럼 `sequence` 를 기본으로 준다(빈 `Blob`)
-- [ ] `src/index.ts`: 새 타입을 내보낸다(더하기만)
-- [ ] `docs/guides/host-port.md`: 묶음 표에 `sequence` 를 더하고 "시퀀스" 절(판정 · `metadata.frames` · `metadata.fps`
+- [x] `src/lib/sample-meta.ts`: `sampleSequenceMeta(sample)` 를 더한다. `{ok: true, meta: {frameCount, fps, frames}}` ·
+      `null`(단일) · `{ok: false, problem}`(잘못된 꼴)을 가린다. 데모가 쓰도록 `src/index.ts` 에서도 내보낸다
+- [x] `src/host/host.ts`: `Editor3DSequenceFeature`(`getSampleFrameContent`)와 선택 묶음 `sequence?` 를 더한다
+- [x] `src/host/hooks.ts`: `useHostFeatures()` 가 `sequence` 의 있고 없음을 주고 `useSequenceFeature()` 가 묶음을 준다
+- [x] `src/host/fake-host.ts`: 다른 묶음처럼 `sequence` 를 기본으로 준다(빈 `Blob`)
+- [x] `src/index.ts`: 새 타입을 내보낸다(더하기만)
+- [x] `docs/guides/host-port.md`: 묶음 표에 `sequence` 를 더하고 "시퀀스" 절(판정 · `metadata.frames` · `metadata.fps`
       · 행의 뜻 · 예약한 `pose`)을 쓴다
-- [ ] 시험 `src/lib/sample-meta.test.ts`: 단일 · 시퀀스 · 길이 불일치 · 이름 없음 · `fps` 기본값
-- [ ] 시험 `src/Editor3D.test.tsx`: `sequence` 묶음이 없으면 `frame_count` 가 있는 샘플도 단일 클라우드로 연다
-- [ ] format · lint · build · `./test run` · `./run pack:check`
-- [ ] 체크리스트 갱신, `/git-commit` — `feat(host): Add the optional sequence bundle`
+- [x] 시험 `src/lib/sample-meta.test.ts`: 단일 · 시퀀스 · 길이 불일치 · 이름 없음 · `fps` 기본값
+- [x] 시험 `src/Editor3D.test.tsx`: `sequence` 묶음이 없으면 `frame_count` 가 있는 샘플도 단일 클라우드로 연다
+- [x] format · lint · build · `./test run` · `./run pack:check`
+- [x] 체크리스트 갱신, `/git-commit` — `feat(host): Add the optional sequence bundle`
 
 ## Phase 2 — 보간과 프레임 계산(순수 함수)
 

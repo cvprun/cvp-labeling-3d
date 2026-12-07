@@ -1,5 +1,5 @@
 /**
- * 샘플 메타데이터(`metadata.texture` · `metadata.octree`)를 읽는 순수 함수와 그 타입. 앱의 `lib/samples.ts` ·
+ * 샘플 메타데이터(`metadata.texture` · `metadata.octree` · 시퀀스의 `metadata.frames`)를 읽는 순수 함수와 그 타입. 앱의 `lib/samples.ts` ·
  * `lib/sample-octree.ts` 에서 편집기가 쓰는 것만 옮긴 사본이다(docs/guides/editor-boundary.md).
  */
 
@@ -119,4 +119,69 @@ export function metadataWithRegistration(
   }
   base.texture = nextTexture;
   return base;
+}
+
+/** 시퀀스의 재생 속도(`metadata.fps`)가 없을 때 쓰는 값. 라이다는 대개 10 Hz 다. */
+export const DEFAULT_SEQUENCE_FPS = 10;
+
+/** 시퀀스의 한 프레임(`metadata.frames[i]`). 이름의 확장자로 형식을 가린다. */
+export interface SequenceFrameMeta {
+  name: string;
+  /** 프레임의 시각(초). 선택이다. */
+  timestamp?: number;
+}
+
+/** 프레임이 여럿인 포인트 클라우드 샘플(docs/guides/host-port.md "시퀀스"). */
+export interface SampleSequenceMeta {
+  frameCount: number;
+  fps: number;
+  frames: SequenceFrameMeta[];
+}
+
+/** 시퀀스로 보이는데 꼴이 맞지 않는 까닭. 편집기는 단일 클라우드로 열지 않고 오류를 보인다. */
+export type SequenceMetaProblem = 'frameCount' | 'frames' | 'frameName';
+
+export type SequenceMetaResult =
+  {ok: true; meta: SampleSequenceMeta} | {ok: false; problem: SequenceMetaProblem};
+
+/**
+ * 샘플이 시퀀스인지 가린다. `frame_count` 가 없으면(null) 단일 클라우드라 null 이다. 있으면 1 이상의 정수여야 하고
+ * `metadata.frames` 가 그 길이만큼 이름을 가져야 한다. `frame_index` 값의 있고 없음으로는 가리지 않는다(단일
+ * 샘플에도 가져온 행에 값이 있을 수 있다).
+ */
+export function sampleSequenceMeta(sample: {
+  frame_count?: number | null;
+  metadata?: Record<string, unknown> | null;
+}): SequenceMetaResult | null {
+  const count = sample.frame_count;
+  if (count === null || count === undefined) return null;
+  if (!Number.isInteger(count) || count < 1) return {ok: false, problem: 'frameCount'};
+  const raw = sample.metadata?.frames;
+  if (!Array.isArray(raw) || raw.length !== count)
+    return {ok: false, problem: 'frames'};
+  const frames: SequenceFrameMeta[] = [];
+  for (const item of raw as unknown[]) {
+    const frame =
+      item && typeof item === 'object' ? (item as Record<string, unknown>) : null;
+    if (!frame || typeof frame.name !== 'string' || frame.name.trim() === '') {
+      return {ok: false, problem: 'frameName'};
+    }
+    frames.push(
+      typeof frame.timestamp === 'number' && Number.isFinite(frame.timestamp)
+        ? {name: frame.name, timestamp: frame.timestamp}
+        : {name: frame.name}
+    );
+  }
+  const fps = sample.metadata?.fps;
+  return {
+    ok: true,
+    meta: {
+      frameCount: count,
+      fps:
+        typeof fps === 'number' && Number.isFinite(fps) && fps > 0
+          ? fps
+          : DEFAULT_SEQUENCE_FPS,
+      frames,
+    },
+  };
 }

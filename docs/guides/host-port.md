@@ -40,33 +40,33 @@ export interface HostMutation<V, R = unknown> {
 
 ## 항목
 
-| 항목                                                    | 뜻                                                                                                                                                               | 필수   |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `useSample(sampleId)`                                   | 샘플 행(`Sample`). `sample_type` 이 `point_cloud` 가 아니면 편집기는 아무것도 그리지 않는다                                                                      | 예     |
-| `useSiblingSamples(datasetId)`                          | 같은 데이터셋의 샘플 목록(`Sample[]`, 순서대로). 이전 · 다음 이동과 위치 표시에 쓴다                                                                             | 예     |
-| `useAnnotations(sampleId)`                              | 샘플의 어노테이션 행(`AnnotationRow[]`)                                                                                                                          | 예     |
-| `useReplaceAnnotations()`                               | `{sampleId, items}` 로 샘플의 어노테이션을 통째로 바꾸고 저장한 행을 돌려준다. 편집기가 자동 저장한다                                                            | 예     |
-| `useUpdateSample(sampleId)`                             | 샘플 행 고치기(`{name?, metadata?}`). 편집기는 텍스처 정합(`metadata.texture.registration`)을 저장할 때 쓴다                                                     | 예     |
-| `useWritable(datasetId)`                                | 쓸 수 있는가와 잠긴 까닭(`manual` · `importing`). 잠기면 편집기 위에 띠가 뜨고 저장하지 않는다                                                                   | 예     |
-| `useCurrentUserId()`                                    | 지금 사용자의 id. 이슈 · 코멘트의 지우기 권한에 쓴다. 없으면 `null`                                                                                              | 예     |
-| `useClasses(datasetId)`                                 | 클래스 행(`ClassRow[]`). 편집기는 3D 지오메트리 · `any` · `classification` 인 것을 그린다                                                                        | 예     |
-| `useCreateClass()` · `useUpdateClass(id)`               | 클래스 만들기 · 고치기(`ClassInput`). 도구를 눌렀는데 맞는 클래스가 없으면 편집기가 만들기 창을 연다                                                             | 예     |
-| `useClassGeometryUsage(datasetId, classId)`             | 클래스의 지오메트리별 어노테이션 수. 쓰는 지오메트리는 바꿀 수 없게 막는다                                                                                       | 예     |
-| `useKeypointPresets(projectId)`                         | 키포인트 뼈대 프리셋(`KeypointPreset[]`). 3D 키포인트 클래스를 만들 때 고른다                                                                                    | 예     |
-| `useSampleDimensions` · `useReplaceSampleDimensions()`  | 샘플의 치수선(`Dimension[]`)과 통째로 바꾸기(`{sampleId, items, expectedUpdatedAt?}`). 어노테이션과 따로 저장한다                                                | 예     |
-| `useSampleGuides` · `useReplaceSampleGuides()`          | 샘플의 가이드(`Guide[]`)와 통째로 바꾸기. 치수선과 같은 꼴이다                                                                                                   | 예     |
-| `useUploadSampleTexture()` · `useDeleteSampleTexture()` | 텍스처 이미지 올리기 · 지우기. 끝나면 host 가 샘플의 `metadata.texture`(`name` · `storage_key` · `mime_type` · `file_size`)를 고치고 `useSample` 이 새 행을 준다 | 예     |
-| `useUploadSampleOctree()` · `useDeleteSampleOctree()`   | 브라우저에서 만든 옥트리(CVPO) 올리기 · 지우기. 끝나면 host 가 `metadata.octree`(`storage_key` · `format: 'cvpo'` 등)를 고친다                                   | 예     |
-| `useSampleThumbnailUrl(sample, width)`                  | 샘플 위치 팝오버 · 썸네일 패널의 썸네일 주소. 없으면 `null`                                                                                                      | 예     |
-| `useFetchAnnotations()`                                 | 어노테이션을 한 번 읽는 함수. 이전 샘플에서 복제 · 저장 충돌 뒤 다시 읽기에 쓴다                                                                                 | 예     |
-| `usePrefetchNeighbor()`                                 | 이웃 샘플을 미리 받아 두는 함수. 할 일이 없으면 아무것도 하지 않는다                                                                                             | 예     |
-| `useRefreshAnnotations()`                               | 다른 곳에서 바뀐 어노테이션을 다시 읽게 하는 함수                                                                                                                | 예     |
-| `getSampleContent(datasetId, sampleId, onProgress?)`    | 원본 포인트 클라우드의 `Blob`. 확장자(`Sample.name`)로 형식을 가린다                                                                                             | 예     |
-| `getSampleTexture(datasetId, sampleId)`                 | `metadata.texture` 가 가리키는 텍스처 이미지의 `Blob`                                                                                                            | 예     |
-| `octreeUrl(datasetId, sampleId)`                        | `metadata.octree` 가 있으면 편집기는 원본 대신 이 주소에 Range 요청을 해 옥트리를 흘려 받는다(보기 전용, "전체 열기" 로 원본을 읽는다)                           | 예     |
-| `saveErrorKind(error)`                                  | 저장 실패의 갈래(`conflict` · `locked` · `failed`)                                                                                                               | 예     |
-| `errorText(error)`                                      | 오류를 사람이 읽을 문구로                                                                                                                                        | 예     |
-| `issues?` · `tags?` · `sampleStatus?` · `thumbnail?`    | 선택 묶음. 아래 절                                                                                                                                               | 아니오 |
+| 항목                                                               | 뜻                                                                                                                                                               | 필수   |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| `useSample(sampleId)`                                              | 샘플 행(`Sample`). `sample_type` 이 `point_cloud` 가 아니면 편집기는 아무것도 그리지 않는다                                                                      | 예     |
+| `useSiblingSamples(datasetId)`                                     | 같은 데이터셋의 샘플 목록(`Sample[]`, 순서대로). 이전 · 다음 이동과 위치 표시에 쓴다                                                                             | 예     |
+| `useAnnotations(sampleId)`                                         | 샘플의 어노테이션 행(`AnnotationRow[]`)                                                                                                                          | 예     |
+| `useReplaceAnnotations()`                                          | `{sampleId, items}` 로 샘플의 어노테이션을 통째로 바꾸고 저장한 행을 돌려준다. 편집기가 자동 저장한다                                                            | 예     |
+| `useUpdateSample(sampleId)`                                        | 샘플 행 고치기(`{name?, metadata?}`). 편집기는 텍스처 정합(`metadata.texture.registration`)을 저장할 때 쓴다                                                     | 예     |
+| `useWritable(datasetId)`                                           | 쓸 수 있는가와 잠긴 까닭(`manual` · `importing`). 잠기면 편집기 위에 띠가 뜨고 저장하지 않는다                                                                   | 예     |
+| `useCurrentUserId()`                                               | 지금 사용자의 id. 이슈 · 코멘트의 지우기 권한에 쓴다. 없으면 `null`                                                                                              | 예     |
+| `useClasses(datasetId)`                                            | 클래스 행(`ClassRow[]`). 편집기는 3D 지오메트리 · `any` · `classification` 인 것을 그린다                                                                        | 예     |
+| `useCreateClass()` · `useUpdateClass(id)`                          | 클래스 만들기 · 고치기(`ClassInput`). 도구를 눌렀는데 맞는 클래스가 없으면 편집기가 만들기 창을 연다                                                             | 예     |
+| `useClassGeometryUsage(datasetId, classId)`                        | 클래스의 지오메트리별 어노테이션 수. 쓰는 지오메트리는 바꿀 수 없게 막는다                                                                                       | 예     |
+| `useKeypointPresets(projectId)`                                    | 키포인트 뼈대 프리셋(`KeypointPreset[]`). 3D 키포인트 클래스를 만들 때 고른다                                                                                    | 예     |
+| `useSampleDimensions` · `useReplaceSampleDimensions()`             | 샘플의 치수선(`Dimension[]`)과 통째로 바꾸기(`{sampleId, items, expectedUpdatedAt?}`). 어노테이션과 따로 저장한다                                                | 예     |
+| `useSampleGuides` · `useReplaceSampleGuides()`                     | 샘플의 가이드(`Guide[]`)와 통째로 바꾸기. 치수선과 같은 꼴이다                                                                                                   | 예     |
+| `useUploadSampleTexture()` · `useDeleteSampleTexture()`            | 텍스처 이미지 올리기 · 지우기. 끝나면 host 가 샘플의 `metadata.texture`(`name` · `storage_key` · `mime_type` · `file_size`)를 고치고 `useSample` 이 새 행을 준다 | 예     |
+| `useUploadSampleOctree()` · `useDeleteSampleOctree()`              | 브라우저에서 만든 옥트리(CVPO) 올리기 · 지우기. 끝나면 host 가 `metadata.octree`(`storage_key` · `format: 'cvpo'` 등)를 고친다                                   | 예     |
+| `useSampleThumbnailUrl(sample, width)`                             | 샘플 위치 팝오버 · 썸네일 패널의 썸네일 주소. 없으면 `null`                                                                                                      | 예     |
+| `useFetchAnnotations()`                                            | 어노테이션을 한 번 읽는 함수. 이전 샘플에서 복제 · 저장 충돌 뒤 다시 읽기에 쓴다                                                                                 | 예     |
+| `usePrefetchNeighbor()`                                            | 이웃 샘플을 미리 받아 두는 함수. 할 일이 없으면 아무것도 하지 않는다                                                                                             | 예     |
+| `useRefreshAnnotations()`                                          | 다른 곳에서 바뀐 어노테이션을 다시 읽게 하는 함수                                                                                                                | 예     |
+| `getSampleContent(datasetId, sampleId, onProgress?)`               | 원본 포인트 클라우드의 `Blob`. 확장자(`Sample.name`)로 형식을 가린다                                                                                             | 예     |
+| `getSampleTexture(datasetId, sampleId)`                            | `metadata.texture` 가 가리키는 텍스처 이미지의 `Blob`                                                                                                            | 예     |
+| `octreeUrl(datasetId, sampleId)`                                   | `metadata.octree` 가 있으면 편집기는 원본 대신 이 주소에 Range 요청을 해 옥트리를 흘려 받는다(보기 전용, "전체 열기" 로 원본을 읽는다)                           | 예     |
+| `saveErrorKind(error)`                                             | 저장 실패의 갈래(`conflict` · `locked` · `failed`)                                                                                                               | 예     |
+| `errorText(error)`                                                 | 오류를 사람이 읽을 문구로                                                                                                                                        | 예     |
+| `issues?` · `tags?` · `sampleStatus?` · `thumbnail?` · `sequence?` | 선택 묶음. 아래 절                                                                                                                                               | 아니오 |
 
 - host 객체는 모듈 상수로 둔다. 렌더마다 바뀌면 훅 호출 순서가 보장되지 않는다
 - 목록을 돌려주는 항목은 데이터가 바뀌지 않으면 같은 배열을 돌려준다. 렌더마다 새 배열이면 그 값에 걸린 effect 가 되풀이된다
@@ -85,9 +85,43 @@ export interface HostMutation<V, R = unknown> {
 | `issues?`       | `useSampleIssues` · `useIssueComments` · `useCreateIssue` · `useUpdateIssueStatus` · `useDeleteIssue` · `useAddIssueComment` · `useDeleteIssueComment`                                              | 코멘트 도구와 단축키 C · Shift+C · 이슈 탭 · 장면의 이슈 표시 · 표시 설정의 "코멘트 보기" · 단축키 창의 줄    |
 | `tags?`         | `useTagMetas` · `useCreateTagMeta` · `useUpdateTagMeta` · `useSampleTags` · `useUpsertSampleTag` · `useRemoveSampleTag` · `useAnnotationTags` · `useUpsertAnnotationTag` · `useRemoveAnnotationTag` | 샘플 탭의 태그 서브탭(샘플 탭은 텍스처 서브탭으로 열린다) · 객체 속성의 태그 칸 · 태그 정의 창                |
 | `sampleStatus?` | `useUpdateSampleStatus(sampleId)`                                                                                                                                                                   | 머리줄의 작업 상태 단추. 처음 고칠 때 `unlabeled` 를 `in_progress` 로 바꾸는 동작                             |
+| `sequence?`     | `getSampleFrameContent(datasetId, sampleId, frameIndex, onProgress?)`(훅이 아닌 함수)                                                                                                               | 시퀀스 열기. 묶음이 없으면 `frame_count` 가 있어도 단일 클라우드로 연다(아래 "시퀀스")                        |
 | `thumbnail?`    | `useUploadSampleThumbnail()` · `useDeleteSampleThumbnail()`                                                                                                                                         | 샘플 탭의 썸네일 서브탭(지금 장면을 찍어 샘플 썸네일로 올리기 · 지우기). 위치 팝오버의 썸네일은 그대로 읽는다 |
 
-데모 앱은 네 묶음을 모두 주지 않는다.
+데모 앱은 `sequence` 만 주고 나머지 네 묶음은 주지 않는다.
+
+## 시퀀스
+
+프레임이 여럿인 포인트 클라우드(라이다 시계열)는 샘플 하나다. `sample_type` 은 `point_cloud` 그대로 두고 아래가 맞으면
+편집기가 시퀀스로 연다(`sampleSequenceMeta`). 판정은 샘플 행으로만 하고 어노테이션의 `frame_index` 로는 하지 않는다.
+
+- host 가 `sequence` 묶음을 준다
+- `frame_count` 가 1 이상의 정수다(`null` 이면 단일 클라우드)
+- `metadata.frames` 가 `frame_count` 개이고 저마다 `name` 이 있다. 이름의 확장자로 형식을 가린다
+
+```json
+{
+  "sample_type": "point_cloud",
+  "name": "crossing.zip",
+  "frame_count": 40,
+  "metadata": {"fps": 10, "frames": [{"name": "000.laz"}, {"name": "001.laz"}]}
+}
+```
+
+`frame_count` 가 있는데 `metadata.frames` 의 길이가 다르거나 이름이 비면 편집기는 단일 클라우드로 잘못 열지 않고 오류를
+보인다. `metadata.fps` 는 재생 속도이고 없으면 10 이다. `frames[i].timestamp`(초)는 선택이고 `frames[i].pose` 는 나중에
+쓸 자리다(지금은 읽지 않는다).
+
+| 어노테이션 행    | `frame_index` | `track_id` | 뜻                                      |
+| ---------------- | ------------- | ---------- | --------------------------------------- |
+| 트랙의 키프레임  | 프레임 번호   | 트랙 id    | 키프레임 사이는 편집기가 보간해 보인다  |
+| 트랙 없는 도형   | 프레임 번호   | `null`     | 그 프레임에만 보인다                    |
+| 프레임 없는 도형 | `null`        | `null`     | 모든 프레임에 보인다                    |
+| 점 분할          | 프레임 번호   | `null`     | `geometry.count` 는 그 프레임의 점 수다 |
+| 분류             | `null`        | `null`     | 샘플 전체                               |
+
+저장은 단일 클라우드처럼 샘플의 어노테이션을 통째로 바꾼다. 모든 프레임의 행이 한 번에 간다. 치수선 · 가이드는 모든
+프레임에 보인다.
 
 ## props
 

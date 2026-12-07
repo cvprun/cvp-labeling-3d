@@ -395,6 +395,29 @@ describe('Editor3D', () => {
       });
     });
 
+    it('opens a sample with frames as a single cloud when the host gives no sequence bundle', async () => {
+      const sequence = {
+        data: {
+          ...SAMPLE,
+          frame_count: 2,
+          metadata: {frames: [{name: 'a.ply'}, {name: 'b.ply'}]},
+        } as Sample,
+        isLoading: false,
+      };
+      const content = vi.fn(() => Promise.resolve(CONTENT));
+      await renderReady(
+        makeHost({
+          useSample: () => sequence,
+          getSampleContent: content,
+          sequence: undefined,
+        })
+      );
+      await waitFor(() =>
+        expect((canvas.props as {data?: ArrayBuffer}).data).toBeInstanceOf(ArrayBuffer)
+      );
+      expect(content).toHaveBeenCalledTimes(1);
+    });
+
     it.each([' ', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'n', 'N'])(
       'leaves the key %j alone',
       async key => {

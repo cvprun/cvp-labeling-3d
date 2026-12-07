@@ -7,6 +7,7 @@ export type {
   Editor3DHost,
   Editor3DIssuesFeature,
   Editor3DSampleStatusFeature,
+  Editor3DSequenceFeature,
   Editor3DTagsFeature,
   Editor3DThumbnailFeature,
   HostMutateOptions,
@@ -22,6 +23,14 @@ export type {
   UploadProgress,
 } from '@/host/host';
 export type {Editor3DHostFeatures} from '@/host/hooks';
+export {
+  DEFAULT_SEQUENCE_FPS,
+  sampleSequenceMeta,
+  type SampleSequenceMeta,
+  type SequenceFrameMeta,
+  type SequenceMetaProblem,
+  type SequenceMetaResult,
+} from '@/lib/sample-meta';
 // host 가 주고받는 행과 입력.
 export type {DatasetLockReason, ReplaceAnnotationsItem} from '@/types/annotation';
 export type {
