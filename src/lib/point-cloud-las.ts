@@ -175,6 +175,7 @@ export function decodeLasPointRecords(
       ? []
       : [{name: 'classification', reason: 'allZero' as const}],
     count,
+    origin: [mx, my, mz],
   };
 }
 

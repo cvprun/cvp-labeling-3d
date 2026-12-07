@@ -44,7 +44,7 @@
 | 문구 `annotate.timeline.*` · `annotate.track.*` · `annotate.addKeyframe` · `annotate.issues.frame` · `annotate.tags.frameRange` | `src/i18n/locales/`                                                                   |
 
 3D 에서만 더한 것: 회전 보간(`src/lib/rotation.ts`), 프레임 계산(`src/lib/sequence-frames.ts`), 프레임 읽기 · 미리
-읽기(`src/lib/useSequenceFrames.ts`), 캔버스의 프레임 갈아 끼우기(`installCloud` 의 `fit`), 프레임별 점 분할, 선택
+읽기(`src/lib/useSequenceFrames.ts`), LAS · LAZ 프레임을 첫 프레임의 이동량에 맞추기(`src/lib/sequence-origin.ts`), 캔버스의 프레임 갈아 끼우기(`installCloud` 의 `fit`), 프레임별 점 분할, 선택
 묶음 `sequence`, 데모의 zip · 폴더 시퀀스(`demo/intake/zip-index.ts`).
 
 ## 고친 결함

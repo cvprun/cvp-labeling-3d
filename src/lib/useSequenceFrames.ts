@@ -7,10 +7,12 @@ import {useEffect, useMemo, useState, useSyncExternalStore} from 'react';
 
 import type {SequenceFrameInput} from '@/components/PointCloudCanvas';
 import type {Editor3DSequenceFeature, SampleDownloadProgress} from '@/host/host';
+import {parseLasHeader} from '@/lib/point-cloud-las';
 import type {ParsedPointCloud} from '@/lib/point-cloud-parse';
 import {parsePointCloudOffThread} from '@/lib/point-cloud-worker-proxy';
 import type {SampleSequenceMeta} from '@/lib/sample-meta';
 import {createFrameCache, type FrameStatus} from '@/lib/sequence-frame-cache';
+import {createOriginAligner} from '@/lib/sequence-origin';
 
 export interface SequenceFrames {
   /** 캔버스에 줄 프레임. 첫 프레임을 읽기 전에는 null 이다. */
@@ -58,6 +60,12 @@ export function useSequenceFrames(params: {
     if (!feature || !datasetId || !sampleId || framesKey === null) return null;
     const names = framesKey.split('\n');
     const cacheKey = `${sampleId}\n${framesKey}`;
+    // LAS · LAZ 프레임은 모두 첫 프레임의 이동량에 맞춘다(`sequence-origin.ts`).
+    const aligner = createOriginAligner(async () => {
+      if (!/\.la[sz]$/i.test(names[0])) return null;
+      const first = await feature.getSampleFrameContent(datasetId, sampleId, 0);
+      return parseLasHeader(await first.slice(0, 375).arrayBuffer()).min;
+    });
     return createFrameCache<ParsedPointCloud>({
       frameCount: names.length,
       size: cloud => cloud.count,
@@ -73,7 +81,9 @@ export function useSequenceFrames(params: {
         if (signal.aborted) throw new FrameAbortError();
         const buffer = await blob.arrayBuffer();
         if (signal.aborted) throw new FrameAbortError();
-        return parsePointCloudOffThread(buffer, names[index]);
+        const cloud = await parsePointCloudOffThread(buffer, names[index]);
+        if (signal.aborted) throw new FrameAbortError();
+        return aligner.align(index, cloud);
       },
     });
   }, [feature, datasetId, sampleId, framesKey]);

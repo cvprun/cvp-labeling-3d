@@ -22,8 +22,10 @@
   점별 분류를 `point_segmentation` 으로 싣는다(점을 분류 순으로 놓아 RLE 가 짧다)
 - `thumbs/<id>.png`: 첫 프레임을 위에서 본 그림
 
-좌표: 첫 프레임의 차량 위치를 원점으로 옮기고(모든 프레임에 같은 이동, 월드 축은 그대로), Z-up 을 Y-up 으로
-돌린다 — (x, y, z) → (x, z, -y), 치수 [dx, dz, dy], 회전 [0, yaw, 0](`scripts/pandaset-sample.mjs` 와 같다).
+좌표: 월드 축은 그대로 두고 Z-up 을 Y-up 으로 돌린다 — (x, y, z) → (x, z, -y), 치수 [dx, dz, dy], 회전
+[0, yaw, 0](`scripts/pandaset-sample.mjs` 와 같다). 원점은 첫 프레임의 Y-up 경계 최솟값이다(모든 프레임에 같은
+이동). 편집기는 LAS · LAZ 를 머리의 경계 최솟값을 빼고 읽고 시퀀스는 모든 프레임을 첫 프레임의 것에 맞추므로
+(`src/lib/sequence-origin.ts`), 첫 프레임의 최솟값을 0 으로 두면 파일 좌표가 곧 편집기 좌표다.
 PandaSet 의 상자는 로컬 x 가 `dimensions.x`(폭), 로컬 y 가 `dimensions.y`(길이)이고 Z 축으로 `yaw` 만큼 돈다.
 
 큐보이드: 회전식 라이다의 상자(`cuboids.sensor_id` 가 -1 · 0)만 쓴다. 뽑은 점이 평균 `MIN_POINTS` 개보다 적게
@@ -287,14 +289,16 @@ def mask_to_rle(mask: np.ndarray) -> str:
     return base64.b64encode(np.asarray(runs, dtype="<u4").tobytes()).decode()
 
 
-def thumbnail(points: np.ndarray, colors: np.ndarray, boxes: list[tuple[dict, str]]) -> Image.Image:
+def thumbnail(
+    points: np.ndarray, colors: np.ndarray, boxes: list[tuple[dict, str]], center: np.ndarray
+) -> Image.Image:
     """위에서 본 그림(512 × 256, Z-up 의 x 오른쪽 · y 위). 상자는 윤곽선이다."""
     width, height, scale = 512, 256, 512 / (2 * RADIUS)
     image = Image.new("RGB", (width, height), (17, 24, 39))
     draw = ImageDraw.Draw(image)
     order = np.argsort(points[:, 2])
     for i in order:
-        x, y = points[i, 0], points[i, 1]
+        x, y = points[i, 0] - center[0], points[i, 1] - center[1]
         px, py = width / 2 + x * scale, height / 2 - y * scale
         if 0 <= px < width and 0 <= py < height:
             draw.point((px, py), fill=tuple(int(c) for c in colors[i]))
@@ -303,8 +307,8 @@ def thumbnail(points: np.ndarray, colors: np.ndarray, boxes: list[tuple[dict, st
         hx, hy = box["dimensions"][0] / 2, box["dimensions"][1] / 2
         corners = []
         for lx, ly in ((hx, hy), (-hx, hy), (-hx, -hy), (hx, -hy)):
-            x = box["position"][0] + c * lx - s * ly
-            y = box["position"][1] + s * lx + c * ly
+            x = box["position"][0] - center[0] + c * lx - s * ly
+            y = box["position"][1] - center[1] + s * lx + c * ly
             corners.append((width / 2 + x * scale, height / 2 - y * scale))
         draw.polygon(corners, outline=color)
     return image
@@ -376,6 +380,20 @@ def build(scene: dict, entries: dict[str, dict], class_names: dict[int, str]) ->
             box["count"] = int(inside_zup(points, box).sum())
             boxes.append(box)
         boxes_by_frame.append(boxes)
+
+    # 편집기는 LAS · LAZ 를 머리의 경계 최솟값을 빼고 읽고, 시퀀스는 모든 프레임을 첫 프레임의 것에 맞춘다
+    # (`src/lib/sequence-origin.ts`). 첫 프레임의 Y-up 최솟값을 원점으로 옮겨 두면 그 값이 0 이라 파일 좌표가 곧
+    # 편집기 좌표다. Y-up 의 이동 (mx, my, mz) 는 Z-up 에서 (mx, -mz, my) 다.
+    mx, my, mz = to_yup(frames[0][0]).min(axis=0).tolist()
+    shift = np.array([mx, -mz, my])
+    frames = [(np.round(points - shift, 2), intensity, labels) for points, intensity, labels in frames]
+    for f, boxes in enumerate(boxes_by_frame):
+        for box in boxes:
+            box["position"] = [r3(v - d) for v, d in zip(box["position"], shift)]
+            box["count"] = int(inside_zup(frames[f][0], box).sum())
+    ego = -shift[:2]
+    if np.abs(to_yup(frames[0][0]).min(axis=0)).max() > 1e-9:
+        raise RuntimeError(f"{seq}: 첫 프레임의 최솟값이 0 이 아니다")
 
     # 확인: 변환 전후의 상자 안 점 수.
     for f, (points, _, _) in enumerate(frames):
@@ -454,14 +472,14 @@ def build(scene: dict, entries: dict[str, dict], class_names: dict[int, str]) ->
     if labels0 is not None:
         colors = np.array([hex_rgb(COLORS.get(v, FALLBACK)) for v in labels0.tolist()])
     else:
-        h = np.clip((points0[:, 2] + 2.5) / 6, 0, 1)[:, None]
+        h = np.clip((points0[:, 2] + shift[2] + 2.5) / 6, 0, 1)[:, None]
         colors = (np.array([90, 130, 190]) * (1 - h) + np.array([225, 240, 255]) * h).astype(int)
     first = [
         (box, COLORS.get(ids.get(box["label"], -1), FALLBACK))
         for box in boxes_by_frame[0]
         if box["count"] >= MIN_POINTS
     ]
-    thumbnail(points0, colors, first).save(OUT / "thumbs" / f"{scene['file']}.png", optimize=True)
+    thumbnail(points0, colors, first, ego).save(OUT / "thumbs" / f"{scene['file']}.png", optimize=True)
 
     sizes = [(OUT / sample_name).stat().st_size, (OUT / f"{scene['file']}.cvp.json").stat().st_size]
     return {

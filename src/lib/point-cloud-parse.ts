@@ -56,6 +56,11 @@ export interface ParsedPointCloud {
   uv?: Float32Array | null;
   /** Number of points. */
   count: number;
+  /**
+   * 읽으며 파일 좌표에서 뺀 이동량(LAS · LAZ 는 머리의 경계 최솟값). 없으면 파일 좌표 그대로다. 시퀀스는 모든 프레임을
+   * 첫 프레임의 이동량에 맞춘다(`sequence-origin.ts`).
+   */
+  origin?: [number, number, number];
 }
 
 /** Scale a raw color channel set to 0..1 if it looks like 0..255 data. */

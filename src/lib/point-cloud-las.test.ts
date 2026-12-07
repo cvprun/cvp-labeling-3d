@@ -87,6 +87,19 @@ describe('parseLasHeader', () => {
 });
 
 describe('parseLas', () => {
+  it('reports the bbox minimum it took off as the origin', () => {
+    const cloud = parseLas(
+      makeLas(
+        [
+          {x: 500000, y: 4000000, z: 100},
+          {x: 500010, y: 4000005, z: 102.5},
+        ],
+        {offset: [500000, 4000000, 100]}
+      )
+    );
+    expect(cloud.origin).toEqual([500000, 4000000, 100]);
+  });
+
   it('decodes positions re-centered on the bbox minimum', () => {
     const cloud = parseLas(
       makeLas(

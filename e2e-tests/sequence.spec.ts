@@ -238,9 +238,35 @@ test.describe('sequence samples', () => {
   test.describe.configure({mode: 'default'});
 
   for (const sample of [
-    {card: 'PandaSet Intersection', labels: 256, tracks: 82, labeled: '0'},
-    {card: 'PandaSet Street', labels: 296, tracks: 41, labeled: '0'},
-    {card: 'PandaSet Driving', labels: 684, tracks: 49, labeled: '15,000'},
+    // inBox: 첫 트랙의 0 프레임 상자 안 점 수(스크립트가 파일 좌표로 센 값). segClass: 칠할 점 분할 클래스가
+    // 없어 만들어야 하는가(115 는 Car 가 분할도 받는 클래스다).
+    {
+      card: 'PandaSet Intersection',
+      labels: 256,
+      tracks: 82,
+      labeled: '0',
+      inBox: 73,
+      inBoxLast: 60,
+      segClass: true,
+    },
+    {
+      card: 'PandaSet Street',
+      labels: 296,
+      tracks: 41,
+      labeled: '0',
+      inBox: 150,
+      inBoxLast: 95,
+      segClass: true,
+    },
+    {
+      card: 'PandaSet Driving',
+      labels: 684,
+      tracks: 49,
+      labeled: '15,000',
+      inBox: 28,
+      inBoxLast: 9,
+      segClass: false,
+    },
   ]) {
     test(`opens the ${sample.card} sequence sample with its tracks`, async ({page}) => {
       test.slow();
@@ -259,6 +285,21 @@ test.describe('sequence samples', () => {
       );
       await expect(trackGroup(page)).toHaveCount(sample.tracks);
 
+      // 라벨이 점과 맞는다: 편집기가 상자 안에서 칠하는 점 수가 파일 좌표로 센 수와 같다. inBox · inBoxLast 는 0 · 39
+      // 프레임에 키프레임이 있는 첫 트랙의 값이다. LAZ 는 읽으며 파일의 경계 최솟값을 빼는데 39 프레임 파일의 값은
+      // 0 프레임과 달라, 시퀀스가 프레임을 첫 프레임의 이동량에 맞추지 않으면 수가 달라진다.
+      if (sample.segClass) {
+        await createClassFromTool(page, '사각형 세그먼트 (X)', 'paint');
+        await page.keyboard.press('v');
+      }
+      await blur(page);
+      await keyframeRow(page, 0).first().click();
+      await page.keyboard.press('Shift+P');
+      await expect(
+        page.getByText(new RegExp(`^${sample.inBox}개 점을 인스턴스`))
+      ).toBeVisible();
+      await page.keyboard.press('Control+z');
+
       await page.keyboard.press('ArrowRight');
       await expect(frameNumber(page)).toHaveText('1 / 39');
       // 재생은 프레임을 다 그린 뒤에만 넘어간다. 헤드리스의 소프트웨어 WebGL 은 느려 몇 프레임만 보고 멈춘다.
@@ -271,6 +312,13 @@ test.describe('sequence samples', () => {
       await page.keyboard.press('End');
       await expect(frameNumber(page)).toHaveText('39 / 39');
       await expect(pointStats(page)).toHaveText(`15,000 점 · ${sample.labeled} 라벨됨`);
+
+      await blur(page);
+      await keyframeRow(page, 39).first().click();
+      await page.keyboard.press('Shift+P');
+      await expect(
+        page.getByText(new RegExp(`^${sample.inBoxLast}개 점을 인스턴스`))
+      ).toBeVisible();
     });
   }
 });

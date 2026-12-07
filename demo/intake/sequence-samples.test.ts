@@ -32,8 +32,10 @@ function manifestOf(set: (typeof SEQUENCES)[number]): {annotations: Annotation[]
   };
 }
 
-/** 프레임마다 LAS 머리의 점 수(옛 칸, 오프셋 107). */
-async function framePointCounts(set: (typeof SEQUENCES)[number]): Promise<number[]> {
+/** 프레임마다 LAS 머리(점 수는 옛 칸 오프셋 107, 경계 최솟값은 187 · 203 · 219). */
+async function frameHeaders(
+  set: (typeof SEQUENCES)[number]
+): Promise<Array<{count: number; min: number[]}>> {
   const path = set.files.find(p => p.endsWith('.zip'));
   if (!path) throw new Error(`${set.id}: zip 이 없다`);
   const blob = new Blob([readFileSync(join(SAMPLES_DIR, path))]);
@@ -45,9 +47,16 @@ async function framePointCounts(set: (typeof SEQUENCES)[number]): Promise<number
     entries.map(async entry => {
       const head = new DataView(await (await readZipEntry(blob, entry)).arrayBuffer());
       expect(String.fromCharCode(...new Uint8Array(head.buffer, 0, 4))).toBe('LASF');
-      return head.getUint32(107, true);
+      return {
+        count: head.getUint32(107, true),
+        min: [187, 203, 219].map(at => head.getFloat64(at, true)),
+      };
     })
   );
+}
+
+async function framePointCounts(set: (typeof SEQUENCES)[number]): Promise<number[]> {
+  return (await frameHeaders(set)).map(h => h.count);
 }
 
 /** RLE(0 부터 센 길이들의 uint32 LE, base64)가 고르는 점의 수와 전체 길이. */
@@ -86,6 +95,15 @@ describe('sequence samples', () => {
       for (const count of counts) {
         expect(count).toBe(15_000);
       }
+    }
+  );
+
+  it.each(SEQUENCES.map(set => [set.id, set] as const))(
+    '%s puts the first frame bounding minimum at the origin, so file and editor coordinates agree',
+    async (_id, set) => {
+      // 편집기는 LAS · LAZ 를 머리의 경계 최솟값을 빼고 읽고, 시퀀스는 모든 프레임을 첫 프레임의 것에 맞춘다.
+      const [first] = await frameHeaders(set);
+      expect(first.min.map(v => Math.abs(v))).toEqual([0, 0, 0]);
     }
   );
 
