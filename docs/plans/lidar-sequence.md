@@ -230,14 +230,17 @@ Phase 0 에서 채운다. 이후 관문마다 이 값과 비교한다.
 
 ## Phase 4 — 캔버스 리팩터: 버퍼 세우기 떼어 내기 (관문, 동작 불변)
 
-- [ ] `src/components/PointCloudCanvas.tsx` 의 불러오기 effect 에서 "읽은 클라우드로 버퍼를 세우는 구간"(색 · 라벨 ·
+- [x] `src/components/PointCloudCanvas.tsx` 의 불러오기 effect 에서 "읽은 클라우드로 버퍼를 세우는 구간"(색 · 라벨 ·
       가시성 버퍼, 높이 · 강도 범위, 점 객체 만들기, 경계 계산)을 컴포넌트 안의 함수 하나로 옮긴다. 줄을 옮기기만 하고
       순서 · 조건은 그대로 둔다
-- [ ] 카메라 · 직교 보기 맞추기는 인자(`fit`)로 가르고, 기존 effect 는 지금과 같게 `fit: true` 로 부른다
-- [ ] 옮긴 앞뒤의 차이를 다시 읽어, 달라진 것이 함수 경계뿐인지 확인한다
-- [ ] 새 props · 새 동작은 더하지 않는다
-- [ ] format · lint · build · `./test run` · `./check-all.sh`(E2E 가 기준선과 같은 수로 통과하고 확대율 값이 같다)
-- [ ] 체크리스트 갱신, `/git-commit` — `refactor(canvas): Extract cloud install step`
+- [x] 카메라 · 직교 보기 맞추기는 인자(`fit`)로 가르고, 기존 effect 는 지금과 같게 `fit: true` 로 부른다
+- [x] 옮긴 앞뒤의 차이를 다시 읽어, 달라진 것이 함수 경계뿐인지 확인한다. 옮긴 구간을 공백 · 변수 이름을 맞춰
+      원래 구간과 낱말 단위로 대조했다: 차이는 `if (cloud.fit) { … }` 뿐이고 나머지 파일은 같다. 함수는 컴포넌트
+      안의 `installCloud` 이고 effect 는 `installCloudRef` 로 부른다(다른 ref 함수와 같은 꼴)
+- [x] 새 props · 새 동작은 더하지 않는다
+- [x] format · lint · build · `./test run` · `./check-all.sh`(E2E 가 Phase 0 뒤와 같은 14 개로 통과하고 확대율 값이
+      100% 로 같다)
+- [x] 체크리스트 갱신, `/git-commit` — `refactor(canvas): Extract cloud install step`
 
 ## Phase 5 — 프레임 교체와 프레임 캐시 (관문)
 

@@ -4452,6 +4452,186 @@ function PointCloudCanvasInner(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [backgroundColor]);
 
+  /**
+   * 읽어서 푼 클라우드로 점 객체와 버퍼(색 · 라벨 · 가시성, 높이 · 강도 범위, 경계)를 세워 장면에 넣는다. `fit` 이면
+   * 카메라 · 직교 보기를 클라우드에 맞춘다. 불러오기 effect 가 부른다.
+   */
+  const installCloud = (
+    THREE: typeof import('three'),
+    ctx: SceneContext,
+    cloud: {
+      geometry: import('three').BufferGeometry;
+      hasColors: boolean;
+      intensity: Float32Array | null;
+      classification: Int32Array | null;
+      instanceIds: Int32Array | null;
+      uv: Float32Array | null;
+      fit: boolean;
+    }
+  ) => {
+    const geometry = cloud.geometry;
+    // Set up per-point segmentation buffers. Keep the source colors so the RGB
+    // view can be restored and unlabeled points dimmed under labels, then paint
+    // into a managed color attribute that segmentation drives.
+    const count = geometry.attributes['position'].count;
+    const existingColor = geometry.attributes['color'] as
+      import('three').BufferAttribute | undefined;
+    const original = new Float32Array(count * 3);
+    if (existingColor) {
+      const src = existingColor.array as ArrayLike<number>;
+      const len = Math.min(original.length, src.length);
+      for (let i = 0; i < len; i++) original[i] = src[i];
+    } else {
+      original.fill(1);
+    }
+    originalColorsRef.current = original;
+    const colorAttr = new THREE.BufferAttribute(new Float32Array(original), 3);
+    geometry.setAttribute('color', colorAttr);
+    colorAttrRef.current = colorAttr;
+    labelsRef.current = new Uint16Array(count);
+    instancesRef.current = new Uint16Array(count);
+    paletteRef.current = [];
+    segHistoryRef.current = createSegHistory();
+    autoHiddenRef.current = null;
+    const hasNativeUv = !!cloud.uv && cloud.uv.length === count * 2;
+    nativeUvRef.current = hasNativeUv;
+    uvRef.current = hasNativeUv ? cloud.uv : null;
+    textureColorsRef.current = null;
+    // New cloud: stored segmentation for this sample hasn't been painted yet.
+    segAppliedRef.current = false;
+
+    // Per-point visibility attribute driving a fragment discard (see below).
+    const visArray = new Float32Array(count);
+    visArray.fill(1);
+    const visAttr = new THREE.BufferAttribute(visArray, 1);
+    geometry.setAttribute('visibility', visAttr);
+    visAttrRef.current = visAttr;
+    visMaskRef.current = new Uint8Array(count).fill(1);
+
+    // Scalar-field ranges for the height/intensity colormaps, one pass.
+    intensityRef.current =
+      cloud.intensity && cloud.intensity.length === count ? cloud.intensity : null;
+    {
+      const posArr = geometry.attributes['position'].array as Float32Array;
+      const ranges = {
+        minY: Infinity,
+        maxY: -Infinity,
+        minZ: Infinity,
+        maxZ: -Infinity,
+        minI: Infinity,
+        maxI: -Infinity,
+      };
+      for (let i = 0; i < count; i++) {
+        const y = posArr[i * 3 + 1];
+        const z = posArr[i * 3 + 2];
+        if (y < ranges.minY) ranges.minY = y;
+        if (y > ranges.maxY) ranges.maxY = y;
+        if (z < ranges.minZ) ranges.minZ = z;
+        if (z > ranges.maxZ) ranges.maxZ = z;
+      }
+      const intArr = intensityRef.current;
+      if (intArr) {
+        for (let i = 0; i < intArr.length; i++) {
+          const v = intArr[i];
+          if (v < ranges.minI) ranges.minI = v;
+          if (v > ranges.maxI) ranges.maxI = v;
+        }
+      } else {
+        ranges.minI = 0;
+        ranges.maxI = 1;
+      }
+      scalarRangesRef.current = ranges;
+    }
+
+    // Screen-space point size: with sizeAttenuation, world-unit sizes become
+    // sub-pixel (invisible) on large clouds whose bounding radius is big.
+    const material = new THREE.PointsMaterial({
+      size: pointSize,
+      vertexColors: true,
+      sizeAttenuation: false,
+    });
+    // Discard hidden points in the shader. Anchored on `void main() {` (not
+    // shader chunk names) so it survives chunk renames across three upgrades
+    // (r183 at the time of writing).
+    material.onBeforeCompile = shader => {
+      shader.vertexShader = shader.vertexShader.replace(
+        'void main() {',
+        'attribute float visibility;\nvarying float vVisibility;\nvoid main() {\n\tvVisibility = visibility;'
+      );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        'void main() {',
+        'varying float vVisibility;\nvoid main() {\n\tif (vVisibility < 0.5) discard;'
+      );
+    };
+    material.customProgramCacheKey = () => 'cvp-point-visibility';
+    const points = new THREE.Points(geometry, material);
+    ctx.scene.add(points);
+    pointsRef.current = points;
+
+    geometry.computeBoundingSphere();
+    const sphere = geometry.boundingSphere!;
+    const radius = sphere.radius || 1;
+    const center = sphere.center;
+    cloudCenterRef.current = {x: center.x, y: center.y, z: center.z};
+    cloudRadiusRef.current = radius;
+    setCloudRadius(radius);
+    geometry.computeBoundingBox();
+    const bbox = geometry.boundingBox;
+    cloudBoxRef.current = bbox
+      ? {
+          min: {x: bbox.min.x, y: bbox.min.y, z: bbox.min.z},
+          max: {x: bbox.max.x, y: bbox.max.y, z: bbox.max.z},
+        }
+      : null;
+    rebuildGridRef.current();
+
+    if (cloud.fit) {
+      fitMainCamera(
+        ctx.camera,
+        ctx.controls,
+        cloudCenterRef.current,
+        radius,
+        upAxisRef.current,
+        mainAspect(ctx),
+        zoomLimitDistances(mainFitDistance(radius), zoomLimitsRef.current)
+      );
+      for (const v of ctx.orthoViews) {
+        fitOrthoCamera(v, cloudCenterRef.current, radius, upAxisRef.current);
+      }
+    }
+    ctx.requestRedraw();
+
+    // Initial paint honors the active color view (e.g. height) and any
+    // visibility rules carried over from the previous sample.
+    repaintColorsRef.current();
+    updateVisibilityRef.current();
+    // Paint any segmentation already loaded for this sample.
+    applyStoredSegmentationRef.current();
+
+    classificationRef.current =
+      cloud.classification && cloud.classification.length === count
+        ? cloud.classification
+        : null;
+    instanceFileRef.current =
+      cloud.instanceIds && cloud.instanceIds.length === count
+        ? cloud.instanceIds
+        : null;
+
+    onCloudLoadedRef.current?.({
+      pointCount: count,
+      hasColors: cloud.hasColors,
+      hasIntensity: !!intensityRef.current,
+      hasClassification: !!classificationRef.current,
+      hasUv: !!uvRef.current,
+      boundingRadius: radius,
+    });
+
+    // Generate registration UVs for a UV-less cloud once positions exist.
+    applyRegistrationUvRef.current();
+  };
+  const installCloudRef = useRef(installCloud);
+  installCloudRef.current = installCloud;
+
   // Load PCD/PLY into the scene whenever data/fileName change.
   useEffect(() => {
     if (!isReady) return;
@@ -4551,160 +4731,15 @@ function PointCloudCanvasInner(
       await nextFrame();
       if (cancelled || !ctxRef.current) return;
 
-      // Set up per-point segmentation buffers. Keep the source colors so the RGB
-      // view can be restored and unlabeled points dimmed under labels, then paint
-      // into a managed color attribute that segmentation drives.
-      const count = geometry.attributes['position'].count;
-      const existingColor = geometry.attributes['color'] as
-        import('three').BufferAttribute | undefined;
-      const original = new Float32Array(count * 3);
-      if (existingColor) {
-        const src = existingColor.array as ArrayLike<number>;
-        const len = Math.min(original.length, src.length);
-        for (let i = 0; i < len; i++) original[i] = src[i];
-      } else {
-        original.fill(1);
-      }
-      originalColorsRef.current = original;
-      const colorAttr = new THREE.BufferAttribute(new Float32Array(original), 3);
-      geometry.setAttribute('color', colorAttr);
-      colorAttrRef.current = colorAttr;
-      labelsRef.current = new Uint16Array(count);
-      instancesRef.current = new Uint16Array(count);
-      paletteRef.current = [];
-      segHistoryRef.current = createSegHistory();
-      autoHiddenRef.current = null;
-      const hasNativeUv = !!cloudUv && cloudUv.length === count * 2;
-      nativeUvRef.current = hasNativeUv;
-      uvRef.current = hasNativeUv ? cloudUv : null;
-      textureColorsRef.current = null;
-      // New cloud: stored segmentation for this sample hasn't been painted yet.
-      segAppliedRef.current = false;
-
-      // Per-point visibility attribute driving a fragment discard (see below).
-      const visArray = new Float32Array(count);
-      visArray.fill(1);
-      const visAttr = new THREE.BufferAttribute(visArray, 1);
-      geometry.setAttribute('visibility', visAttr);
-      visAttrRef.current = visAttr;
-      visMaskRef.current = new Uint8Array(count).fill(1);
-
-      // Scalar-field ranges for the height/intensity colormaps, one pass.
-      intensityRef.current =
-        cloudIntensity && cloudIntensity.length === count ? cloudIntensity : null;
-      {
-        const posArr = geometry.attributes['position'].array as Float32Array;
-        const ranges = {
-          minY: Infinity,
-          maxY: -Infinity,
-          minZ: Infinity,
-          maxZ: -Infinity,
-          minI: Infinity,
-          maxI: -Infinity,
-        };
-        for (let i = 0; i < count; i++) {
-          const y = posArr[i * 3 + 1];
-          const z = posArr[i * 3 + 2];
-          if (y < ranges.minY) ranges.minY = y;
-          if (y > ranges.maxY) ranges.maxY = y;
-          if (z < ranges.minZ) ranges.minZ = z;
-          if (z > ranges.maxZ) ranges.maxZ = z;
-        }
-        const intArr = intensityRef.current;
-        if (intArr) {
-          for (let i = 0; i < intArr.length; i++) {
-            const v = intArr[i];
-            if (v < ranges.minI) ranges.minI = v;
-            if (v > ranges.maxI) ranges.maxI = v;
-          }
-        } else {
-          ranges.minI = 0;
-          ranges.maxI = 1;
-        }
-        scalarRangesRef.current = ranges;
-      }
-
-      // Screen-space point size: with sizeAttenuation, world-unit sizes become
-      // sub-pixel (invisible) on large clouds whose bounding radius is big.
-      const material = new THREE.PointsMaterial({
-        size: pointSize,
-        vertexColors: true,
-        sizeAttenuation: false,
-      });
-      // Discard hidden points in the shader. Anchored on `void main() {` (not
-      // shader chunk names) so it survives chunk renames across three upgrades
-      // (r183 at the time of writing).
-      material.onBeforeCompile = shader => {
-        shader.vertexShader = shader.vertexShader.replace(
-          'void main() {',
-          'attribute float visibility;\nvarying float vVisibility;\nvoid main() {\n\tvVisibility = visibility;'
-        );
-        shader.fragmentShader = shader.fragmentShader.replace(
-          'void main() {',
-          'varying float vVisibility;\nvoid main() {\n\tif (vVisibility < 0.5) discard;'
-        );
-      };
-      material.customProgramCacheKey = () => 'cvp-point-visibility';
-      const points = new THREE.Points(geometry, material);
-      ctx.scene.add(points);
-      pointsRef.current = points;
-
-      geometry.computeBoundingSphere();
-      const sphere = geometry.boundingSphere!;
-      const radius = sphere.radius || 1;
-      const center = sphere.center;
-      cloudCenterRef.current = {x: center.x, y: center.y, z: center.z};
-      cloudRadiusRef.current = radius;
-      setCloudRadius(radius);
-      geometry.computeBoundingBox();
-      const bbox = geometry.boundingBox;
-      cloudBoxRef.current = bbox
-        ? {
-            min: {x: bbox.min.x, y: bbox.min.y, z: bbox.min.z},
-            max: {x: bbox.max.x, y: bbox.max.y, z: bbox.max.z},
-          }
-        : null;
-      rebuildGridRef.current();
-
-      fitMainCamera(
-        ctx.camera,
-        ctx.controls,
-        cloudCenterRef.current,
-        radius,
-        upAxisRef.current,
-        mainAspect(ctx),
-        zoomLimitDistances(mainFitDistance(radius), zoomLimitsRef.current)
-      );
-      for (const v of ctx.orthoViews) {
-        fitOrthoCamera(v, cloudCenterRef.current, radius, upAxisRef.current);
-      }
-      ctx.requestRedraw();
-
-      // Initial paint honors the active color view (e.g. height) and any
-      // visibility rules carried over from the previous sample.
-      repaintColorsRef.current();
-      updateVisibilityRef.current();
-      // Paint any segmentation already loaded for this sample.
-      applyStoredSegmentationRef.current();
-
-      classificationRef.current =
-        cloudClassification && cloudClassification.length === count
-          ? cloudClassification
-          : null;
-      instanceFileRef.current =
-        cloudInstanceIds && cloudInstanceIds.length === count ? cloudInstanceIds : null;
-
-      onCloudLoadedRef.current?.({
-        pointCount: count,
+      installCloudRef.current(THREE, ctx, {
+        geometry,
         hasColors: cloudHasColors,
-        hasIntensity: !!intensityRef.current,
-        hasClassification: !!classificationRef.current,
-        hasUv: !!uvRef.current,
-        boundingRadius: radius,
+        intensity: cloudIntensity,
+        classification: cloudClassification,
+        instanceIds: cloudInstanceIds,
+        uv: cloudUv,
+        fit: true,
       });
-
-      // Generate registration UVs for a UV-less cloud once positions exist.
-      applyRegistrationUvRef.current();
 
       setLoadStage(null);
     })().catch((e: Error) => {
