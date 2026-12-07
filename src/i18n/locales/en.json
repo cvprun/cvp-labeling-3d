@@ -356,7 +356,9 @@
       "visOccluded": "Occluded",
       "visVisible": "Visible",
       "wheel": "Wheel",
-      "zoom": "Zoom"
+      "zoom": "Zoom",
+      "seqKeyframe": "Add a keyframe on this frame",
+      "seqKeyframeRemove": "Remove the keyframe on this frame"
     },
     "issues": {
       "anonymous": "Unknown",
@@ -425,7 +427,9 @@
       "showSelected": "Show selected",
       "title": "Objects",
       "unlock": "Unlock",
-      "unlockSelected": "Unlock selected"
+      "unlockSelected": "Unlock selected",
+      "collapse": "Collapse track",
+      "expand": "Expand track"
     },
     "octree": {
       "building": "Optimizing 3D… {{percent}}%",
@@ -646,7 +650,8 @@
       "seekToObject": "Go to the frame with this object",
       "segmentation": "Point labels",
       "title": "Timeline",
-      "zoomReset": "Reset zoom (wheel: zoom, Shift+wheel: pan)"
+      "zoomReset": "Reset zoom (wheel: zoom, Shift+wheel: pan)",
+      "removeKeyframe": "Remove keyframe"
     },
     "title": "Annotation Editor",
     "tools": {
@@ -701,7 +706,34 @@
     "zoomCustom": "Custom",
     "zoomIn": "Zoom in",
     "zoomLevel": "Zoom level",
-    "zoomOut": "Zoom out"
+    "zoomOut": "Zoom out",
+    "addKeyframe": "Keyframe @ frame {{frame}}",
+    "track": {
+      "assignError": {
+        "frame": "The track already has a keyframe on this frame",
+        "missing": "That track no longer exists",
+        "type": "The object's geometry type does not match the track"
+      },
+      "assignLabel": "Append to track",
+      "assignPlaceholder": "Pick a track…",
+      "assigned": "Added to track",
+      "detach": "Detach from track",
+      "detached_one": "Detached {{count}} object from its track",
+      "detached_other": "Detached {{count}} objects from their tracks",
+      "keyframes_one": "{{count}} keyframe",
+      "keyframes_other": "{{count}} keyframes",
+      "label": "Track",
+      "merge": "Merge into track",
+      "mergeError": {
+        "count": "Select at least two objects to merge",
+        "frame": "Two selected objects share a frame — a track allows one per frame",
+        "type": "Objects must be the same geometry type to merge"
+      },
+      "merged_one": "Merged {{count}} object into a track",
+      "merged_other": "Merged {{count}} objects into a track",
+      "optionLabel": "{{name}} ({{count}} kf)",
+      "untitled": "Object"
+    }
   },
   "keypointPresets": {
     "jointCount_one": "{{count}} joint",

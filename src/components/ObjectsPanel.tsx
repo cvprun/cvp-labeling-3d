@@ -20,6 +20,7 @@ import {
 import {CSS} from '@dnd-kit/utilities';
 import {
   CheckSquare,
+  ChevronDown,
   ChevronRight,
   Combine,
   Eye,
@@ -27,6 +28,7 @@ import {
   GripVertical,
   Lock,
   Search,
+  Split,
   Trash2,
   Unlock,
   X,
@@ -36,6 +38,7 @@ import Hint from '@/ui/Hint';
 import {Button} from '@/ui/button';
 import {Input} from '@/ui/input';
 import {GEOMETRY_I18N_KEYS, GEOMETRY_ICONS} from '@/constants/datasetIcons';
+import {parseVirtualId} from '@/lib/sequence-frames';
 import {useEditorI18n} from '@/i18n/useEditorI18n';
 import {cn} from '@/ui/cn';
 import type {EditorAnnotation} from '@/store/annotation-editor';
@@ -113,6 +116,17 @@ interface ObjectsPanelProps {
   onReorder?: (orderedIds: string[]) => void;
   /** Right-click a row: open the shared object context menu at the cursor. */
   onRowContextMenu?: (id: string, e: React.MouseEvent) => void;
+  /** 고른 것을 트랙 하나로 합친다(시퀀스). 같은 지오메트리를 2개 이상 고르면 보인다. */
+  onMergeTrack?: (ids: string[]) => void;
+  /** 고른 것을 트랙에서 뗀다(시퀀스). 트랙에 든 것을 고르면 보인다. */
+  onDetachTrack?: (ids: string[]) => void;
+  /**
+   * 시퀀스: 키프레임이 2개 이상인 트랙을 접는 묶음으로 보이고, 행마다 프레임을 보이며 고르면 그 프레임으로 간다.
+   * 목록은 프레임 순이고 끌어 옮기기는 없다. 거짓이면 지금 목록 그대로다.
+   */
+  isSequence?: boolean;
+  currentFrame?: number;
+  onSeekFrame?: (frame: number) => void;
   /** Painted segmentation instances, listed as objects. Undefined hides the
    *  section entirely. */
   segInstances?: SegInstanceRow[];
@@ -144,6 +158,11 @@ function ObjectsPanel({
   renderObjectProperties,
   onReorder,
   onRowContextMenu,
+  onMergeTrack,
+  onDetachTrack,
+  isSequence = false,
+  currentFrame,
+  onSeekFrame,
   segInstances,
   activeSegInstanceId = 0,
   onSelectSegInstance,
@@ -180,6 +199,15 @@ function ObjectsPanel({
       else next.add(id);
       return next;
     });
+  // 접은 트랙(트랙은 처음에 펼쳐져 있다).
+  const [collapsedTracks, setCollapsedTracks] = useState<Set<string>>(new Set());
+  const toggleTrack = (trackId: string) =>
+    setCollapsedTracks(prev => {
+      const next = new Set(prev);
+      if (next.has(trackId)) next.delete(trackId);
+      else next.add(trackId);
+      return next;
+    });
   // Anchor for Shift range-select — the last row clicked without Shift.
   const anchorRef = useRef<string | null>(null);
 
@@ -200,10 +228,17 @@ function ObjectsPanel({
     [annotations]
   );
 
-  // The list mirrors PowerPoint's Selection Pane: the store's array is
-  // back→front (later entries draw on top), so reversing it puts the
-  // front-most object at the top of the list.
-  const ordered = useMemo(() => [...shapeAnnotations].reverse(), [shapeAnnotations]);
+  // 시퀀스는 시간줄처럼 프레임 순이다. 아니면 PowerPoint 의 선택 창처럼 스토어 배열(뒤 → 앞)을 뒤집어 가장 앞의
+  // 객체를 맨 위에 둔다.
+  const ordered = useMemo(
+    () =>
+      isSequence
+        ? [...shapeAnnotations].sort(
+            (a, b) => (a.frameIndex ?? 0) - (b.frameIndex ?? 0)
+          )
+        : [...shapeAnnotations].reverse(),
+    [isSequence, shapeAnnotations]
+  );
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -215,6 +250,49 @@ function ObjectsPanel({
   }, [ordered, query, classMap]);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  // 장면에서 고른 보간 객체(`virt_<트랙>_<프레임>`)의 트랙. 그 트랙 묶음을 고른 것으로 보인다.
+  const selectedVirtualTracks = useMemo(
+    () =>
+      new Set(
+        selectedIds.map(id => parseVirtualId(id)?.trackId).filter(Boolean) as string[]
+      ),
+    [selectedIds]
+  );
+
+  // 시퀀스: 키프레임이 2개 이상인 트랙을 묶음 하나로 접고 그 키프레임을 들여 쓴 행으로 둔다. 나머지는 낱 행이다.
+  const entries = useMemo<
+    Array<
+      | {kind: 'single'; ann: EditorAnnotation}
+      | {kind: 'group'; trackId: string; anns: EditorAnnotation[]}
+    >
+  >(() => {
+    if (!isSequence) return filtered.map(ann => ({kind: 'single', ann}));
+    const byTrack = new Map<string, EditorAnnotation[]>();
+    for (const a of filtered) {
+      if (!a.trackId) continue;
+      const list = byTrack.get(a.trackId) ?? [];
+      list.push(a);
+      byTrack.set(a.trackId, list);
+    }
+    const grouped = new Set(
+      [...byTrack.entries()].filter(([, l]) => l.length >= 2).map(([tid]) => tid)
+    );
+    const seen = new Set<string>();
+    const out: Array<
+      | {kind: 'single'; ann: EditorAnnotation}
+      | {kind: 'group'; trackId: string; anns: EditorAnnotation[]}
+    > = [];
+    for (const a of filtered) {
+      if (a.trackId && grouped.has(a.trackId)) {
+        if (seen.has(a.trackId)) continue;
+        seen.add(a.trackId);
+        out.push({kind: 'group', trackId: a.trackId, anns: byTrack.get(a.trackId)!});
+      } else {
+        out.push({kind: 'single', ann: a});
+      }
+    }
+    return out;
+  }, [filtered, isSequence]);
 
   const handleRowClick = (id: string, e: React.MouseEvent) => {
     if (e.shiftKey && anchorRef.current) {
@@ -247,11 +325,18 @@ function ObjectsPanel({
   // Batch lock/hide flip to the opposite of the majority state.
   const allLocked = selCount > 0 && selectedAnns.every(a => a.isLocked);
   const allHidden = selCount > 0 && selectedAnns.every(a => a.isHidden);
+  // 트랙 동작(시퀀스): 합치기는 같은 지오메트리 2개 이상, 떼기는 트랙에 든 것이 하나라도 있을 때.
+  const sameGeometry =
+    selCount >= 2 &&
+    selectedAnns.every(a => a.geometryType === selectedAnns[0].geometryType);
+  const canMergeTrack = isSequence && !!onMergeTrack && sameGeometry;
+  const canDetachTrack =
+    isSequence && !!onDetachTrack && selectedAnns.some(a => a.trackId);
 
   // Dragging is only coherent when the list reads as a plain top-to-bottom
-  // stack: a search filter hides the rows a dropped object would have to be
-  // placed relative to.
-  const canReorder = !!onReorder && !query.trim();
+  // stack: a sequence orders itself by frame, and a search filter hides the
+  // rows a dropped object would have to be placed relative to.
+  const canReorder = !!onReorder && !isSequence && !query.trim();
   const sensors = useSensors(
     useSensor(PointerSensor, {activationConstraint: {distance: 4}}),
     useSensor(KeyboardSensor, {coordinateGetter: sortableKeyboardCoordinates})
@@ -275,11 +360,26 @@ function ObjectsPanel({
     if (e.target === e.currentTarget) onSelectionChange?.([]);
   };
 
-  // One object row. When the row's chevron is unfolded, the object's property
-  // editor renders inline right under it.
-  const renderRow = (a: EditorAnnotation) => {
+  // One object row — a flat row, or a track's indented keyframe (`indent`).
+  // When the row's chevron is unfolded, the object's property editor renders
+  // inline right under it.
+  const renderRow = (a: EditorAnnotation, indent = false) => {
     const cls = classMap.get(a.classId);
     const isSelected = selectedSet.has(a.id);
+    const hasFrame = isSequence && a.frameIndex !== null && a.frameIndex !== undefined;
+    const onCurrentFrame = hasFrame && a.frameIndex === currentFrame;
+    const frameBadge = hasFrame && (
+      <span
+        className={cn(
+          'shrink-0 rounded px-1 font-mono text-[10px]',
+          onCurrentFrame
+            ? 'bg-primary/15 text-primary'
+            : 'bg-muted text-muted-foreground'
+        )}
+      >
+        f{a.frameIndex}
+      </span>
+    );
     const label = cls?.name ?? t(GEOMETRY_I18N_KEYS[a.geometryType]);
     const GeomIcon = GEOMETRY_ICONS[a.geometryType];
     const unfolded = !!renderObjectProperties && unfoldedIds.has(a.id);
@@ -295,7 +395,10 @@ function ObjectsPanel({
             a.isHidden && 'opacity-50',
             unfolded && 'rounded-b-none border-b-transparent bg-accent/30'
           )}
-          onClick={e => handleRowClick(a.id, e)}
+          onClick={e => {
+            handleRowClick(a.id, e);
+            if (hasFrame) onSeekFrame?.(a.frameIndex as number);
+          }}
           onContextMenu={e => {
             e.preventDefault();
             onRowContextMenu?.(a.id, e);
@@ -344,16 +447,24 @@ function ObjectsPanel({
               />
             </button>
           )}
-          <span
-            className="h-3 w-3 shrink-0 rounded"
-            style={{backgroundColor: cls?.color ?? '#888'}}
-            role="presentation"
-          />
-          <GeomIcon
-            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
-            aria-label={t(GEOMETRY_I18N_KEYS[a.geometryType])}
-          />
-          <span className="min-w-0 flex-1 truncate">{label}</span>
+          {indent ? (
+            // 트랙의 키프레임 행은 클래스 대신 프레임으로 시작한다(묶음 머리가 클래스를 보인다).
+            frameBadge
+          ) : (
+            <>
+              <span
+                className="h-3 w-3 shrink-0 rounded"
+                style={{backgroundColor: cls?.color ?? '#888'}}
+                role="presentation"
+              />
+              <GeomIcon
+                className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                aria-label={t(GEOMETRY_I18N_KEYS[a.geometryType])}
+              />
+            </>
+          )}
+          <span className="min-w-0 flex-1 truncate">{indent ? '' : label}</span>
+          {!indent && frameBadge}
           <Button
             type="button"
             variant="ghost"
@@ -411,6 +522,98 @@ function ObjectsPanel({
           </div>
         )}
       </>
+    );
+  };
+
+  // 트랙 묶음 머리(접을 수 있다). 펼치면 키프레임이 들여 쓴 행으로 온다.
+  const renderGroup = (trackId: string, anns: EditorAnnotation[]) => {
+    const cls = classMap.get(anns[0].classId);
+    const label = cls?.name ?? t(GEOMETRY_I18N_KEYS[anns[0].geometryType]);
+    const GeomIcon = GEOMETRY_ICONS[anns[0].geometryType];
+    const frames = anns
+      .map(a => a.frameIndex)
+      .filter((f): f is number => f !== null && f !== undefined);
+    const minFrame = Math.min(...frames);
+    const maxFrame = Math.max(...frames);
+    const ids = anns.map(a => a.id);
+    const anySelected =
+      anns.some(a => selectedSet.has(a.id)) || selectedVirtualTracks.has(trackId);
+    const onThisFrame =
+      currentFrame !== undefined &&
+      currentFrame >= minFrame &&
+      currentFrame <= maxFrame;
+    const collapsed = collapsedTracks.has(trackId);
+    return (
+      <li key={`track:${trackId}`}>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-expanded={!collapsed}
+          data-testid="track-group"
+          className={cn(
+            'flex cursor-pointer items-center gap-1 rounded border px-1.5 py-1.5 text-xs hover:bg-accent/50',
+            anySelected && 'border-primary bg-accent'
+          )}
+          onClick={() => onSelectionChange?.(ids)}
+          onKeyDown={e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onSelectionChange?.(ids);
+            }
+          }}
+        >
+          <button
+            type="button"
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-accent"
+            onClick={e => {
+              e.stopPropagation();
+              toggleTrack(trackId);
+            }}
+            aria-label={
+              collapsed ? t('annotate.objects.expand') : t('annotate.objects.collapse')
+            }
+            title={
+              collapsed ? t('annotate.objects.expand') : t('annotate.objects.collapse')
+            }
+          >
+            {collapsed ? (
+              <ChevronRight className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" />
+            )}
+          </button>
+          <span
+            className="h-3 w-3 shrink-0 rounded"
+            style={{backgroundColor: cls?.color ?? '#888'}}
+            role="presentation"
+          />
+          <GeomIcon
+            className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+            aria-label={t(GEOMETRY_I18N_KEYS[anns[0].geometryType])}
+          />
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <span className="shrink-0 rounded bg-muted px-1 text-[10px] text-muted-foreground">
+            {t('annotate.track.keyframes', {count: anns.length})}
+          </span>
+          <span
+            className={cn(
+              'shrink-0 rounded px-1 font-mono text-[10px]',
+              onThisFrame
+                ? 'bg-primary/15 text-primary'
+                : 'bg-muted text-muted-foreground'
+            )}
+          >
+            f{minFrame}–{maxFrame}
+          </span>
+        </div>
+        {!collapsed && (
+          <ul className="ml-3 mt-1 flex flex-col gap-1 border-l pl-2" role="list">
+            {anns.map(a => (
+              <li key={a.id}>{renderRow(a, true)}</li>
+            ))}
+          </ul>
+        )}
+      </li>
     );
   };
 
@@ -566,6 +769,34 @@ function ObjectsPanel({
                     <Unlock className="h-3.5 w-3.5" />
                   )}
                 </Button>
+                {canMergeTrack && (
+                  <Hint label={t('annotate.track.merge')}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      onClick={() => onMergeTrack?.(selectedShapeIds)}
+                      aria-label={t('annotate.track.merge')}
+                    >
+                      <Combine className="h-3.5 w-3.5" />
+                    </Button>
+                  </Hint>
+                )}
+                {canDetachTrack && (
+                  <Hint label={t('annotate.track.detach')}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6"
+                      onClick={() => onDetachTrack?.(selectedShapeIds)}
+                      aria-label={t('annotate.track.detach')}
+                    >
+                      <Split className="h-3.5 w-3.5" />
+                    </Button>
+                  </Hint>
+                )}
                 <Button
                   type="button"
                   variant="ghost"
@@ -622,9 +853,13 @@ function ObjectsPanel({
                 </DndContext>
               ) : (
                 <ul className="flex flex-col gap-1" role="list">
-                  {filtered.map(a => (
-                    <li key={a.id}>{renderRow(a)}</li>
-                  ))}
+                  {entries.map(entry =>
+                    entry.kind === 'single' ? (
+                      <li key={entry.ann.id}>{renderRow(entry.ann)}</li>
+                    ) : (
+                      renderGroup(entry.trackId, entry.anns)
+                    )
+                  )}
                 </ul>
               )}
             </>

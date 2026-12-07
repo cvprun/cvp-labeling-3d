@@ -695,6 +695,223 @@ describe('Editor3D', () => {
       expect(frameContent).not.toHaveBeenCalled();
       expect(frameProps().sequenceFrame ?? null).toBeNull();
     });
+
+    describe('tracks', () => {
+      type Shown = {id: string; geometry: unknown; frameIndex?: number | null};
+      const shown = () =>
+        ((canvas.props as {annotations?: Shown[]}).annotations ?? []).map(a => a.id);
+      const store = () => useAnnotationEditor.getState();
+      const cuboidAt = (x: number): CuboidGeometry => ({
+        position: [x, 0, 0],
+        dimensions: [1, 1, 1],
+        rotation: [0, 0, 0],
+      });
+      const keyframe = (id: string, frame: number, x: number) =>
+        row({
+          id,
+          class_id: 'class-box',
+          geometry_type: 'cuboid',
+          geometry: cuboidAt(x),
+          frame_index: frame,
+          track_id: 't',
+        });
+      const TRACK = {
+        data: [keyframe('k0', 0, 0), keyframe('k2', 2, 2)],
+        isLoading: false,
+      };
+
+      async function openTrack(over: Partial<Editor3DHost> = {}) {
+        const {host} = sequenceHost({useAnnotations: () => TRACK, ...over});
+        await renderReady(host);
+        await waitFor(() => expect(store().annotations).toHaveLength(2));
+        await waitFor(() => expect(shown()).toEqual(['k0']));
+      }
+
+      it('draws keyframes on their frame and an interpolated object between them', async () => {
+        await openTrack();
+        act(() => store().setCurrentFrame(1));
+        await waitFor(() => expect(shown()).toEqual(['virt_t_1']));
+        const [virtual] = (canvas.props as {annotations: Shown[]}).annotations;
+        expect(virtual.geometry).toMatchObject({position: [1, 0, 0]});
+        // 객체 패널은 키프레임 둘을 트랙 묶음 하나로 보인다.
+        expect(screen.getAllByTestId('track-group')).toHaveLength(1);
+      });
+
+      it('turns an edit of the interpolated object into one keyframe that one undo removes', async () => {
+        await openTrack();
+        act(() => store().setCurrentFrame(1));
+        await waitFor(() => expect(shown()).toEqual(['virt_t_1']));
+        const update = (
+          canvas.props as {onUpdateCuboid: (id: string, g: unknown) => void}
+        ).onUpdateCuboid;
+        act(() => update('virt_t_1', cuboidAt(5)));
+        expect(store().annotations.map(a => [a.frameIndex, a.trackId])).toEqual([
+          [0, 't'],
+          [2, 't'],
+          [1, 't'],
+        ]);
+        const created = store().annotations[2];
+        expect(created.geometry).toEqual(cuboidAt(5));
+        expect(store().selectedIds).toEqual([created.id]);
+        await waitFor(() => expect(shown()).toEqual([created.id]));
+
+        await userEvent.keyboard('{Control>}z{/Control}');
+        expect(store().annotations.map(a => a.id)).toEqual(['k0', 'k2']);
+      });
+
+      it.each([
+        ['point_3d', {x: 0, y: 0, z: 0}, {x: 2, y: 0, z: 0}, {x: 9, y: 9, z: 9}],
+        [
+          'polyline_3d',
+          {
+            points: [
+              [0, 0, 0],
+              [1, 0, 0],
+            ],
+          },
+          {
+            points: [
+              [2, 0, 0],
+              [3, 0, 0],
+            ],
+          },
+          {
+            points: [
+              [9, 0, 0],
+              [9, 1, 0],
+            ],
+          },
+        ],
+        [
+          'polygon_3d',
+          {
+            exterior: [
+              [0, 0, 0],
+              [1, 0, 0],
+              [0, 1, 0],
+            ],
+          },
+          {
+            exterior: [
+              [2, 0, 0],
+              [3, 0, 0],
+              [2, 1, 0],
+            ],
+          },
+          {
+            exterior: [
+              [9, 0, 0],
+              [9, 1, 0],
+              [8, 1, 0],
+            ],
+          },
+        ],
+        [
+          'keypoints_3d',
+          {nodes: [{x: 0, y: 0, z: 0, v: 2}], edges: []},
+          {nodes: [{x: 2, y: 0, z: 0, v: 2}], edges: []},
+          {nodes: [{x: 9, y: 0, z: 0, v: 2}], edges: []},
+        ],
+      ] as const)(
+        'turns an edit of an interpolated %s into a keyframe',
+        async (type, first, last, edited) => {
+          const rows = {
+            data: [
+              row({
+                id: 'a',
+                geometry_type: type,
+                geometry: first,
+                frame_index: 0,
+                track_id: 'v',
+              }),
+              row({
+                id: 'b',
+                geometry_type: type,
+                geometry: last,
+                frame_index: 2,
+                track_id: 'v',
+              }),
+            ],
+            isLoading: false,
+          };
+          const {host} = sequenceHost({useAnnotations: () => rows});
+          await renderReady(host);
+          await waitFor(() => expect(store().annotations).toHaveLength(2));
+          act(() => store().setCurrentFrame(1));
+          await waitFor(() => expect(shown()).toEqual(['virt_v_1']));
+          const update = (
+            canvas.props as {onUpdateVector3D: (id: string, g: unknown) => void}
+          ).onUpdateVector3D;
+          act(() => update('virt_v_1', edited));
+          expect(store().annotations).toHaveLength(3);
+          expect(store().annotations[2]).toMatchObject({
+            frameIndex: 1,
+            trackId: 'v',
+            geometryType: type,
+            geometry: edited,
+          });
+        }
+      );
+
+      it('saves keyframes only, never interpolated objects', async () => {
+        const replace = vi.fn(
+          (vars: {sampleId: string; items: ReplaceAnnotationsItem[]}) =>
+            Promise.resolve(vars.items.map((_, i) => row({id: `saved-${i}`})))
+        );
+        await openTrack({
+          useReplaceAnnotations: () => ({
+            mutate: () => {},
+            mutateAsync: replace,
+            isPending: false,
+          }),
+        });
+        act(() => store().setCurrentFrame(1));
+        await waitFor(() => expect(shown()).toEqual(['virt_t_1']));
+        act(() => store().updateAnnotation('k2', {geometry: cuboidAt(4)}));
+        await userEvent.keyboard('{Control>}s{/Control}');
+        await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+        expect(
+          replace.mock.calls[0][0].items.map(item => [item.frameIndex, item.trackId])
+        ).toEqual([
+          [0, 't'],
+          [2, 't'],
+        ]);
+      });
+
+      it('keeps the track selected across frames and adds and removes keyframes with N', async () => {
+        await openTrack();
+        act(() => store().setSelection(['k0']));
+        act(() => store().setCurrentFrame(1));
+        await waitFor(() => expect(store().selectedIds).toEqual(['virt_t_1']));
+
+        await userEvent.keyboard('n');
+        expect(store().annotations).toHaveLength(3);
+        const added = store().annotations[2];
+        expect(added).toMatchObject({frameIndex: 1, trackId: 't'});
+        expect(added.geometry).toMatchObject({position: [1, 0, 0]});
+        expect(store().selectedIds).toEqual([added.id]);
+
+        await userEvent.keyboard('{Shift>}N{/Shift}');
+        expect(store().annotations.map(a => a.id)).toEqual(['k0', 'k2']);
+        expect(store().selectedIds).toEqual(['virt_t_1']);
+
+        // 키프레임 프레임으로 가면 그 키프레임을 고른다.
+        act(() => store().setCurrentFrame(2));
+        await waitFor(() => expect(store().selectedIds).toEqual(['k2']));
+      });
+
+      it('leaves the store alone when an interpolated object is deleted', async () => {
+        await openTrack();
+        act(() => store().setCurrentFrame(1));
+        await waitFor(() => expect(shown()).toEqual(['virt_t_1']));
+        act(() => store().setSelection(['virt_t_1']));
+        const before = store().annotations;
+        const steps = useAnnotationEditor.temporal.getState().pastStates.length;
+        await userEvent.keyboard('{Delete}');
+        expect(store().annotations).toBe(before);
+        expect(useAnnotationEditor.temporal.getState().pastStates).toHaveLength(steps);
+      });
+    });
   });
 
   it('옥트리 스트리밍 중에는 세그멘테이션 도구를 끈다', async () => {

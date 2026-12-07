@@ -4,7 +4,15 @@
  * 않으므로 저장 항목 · 되돌리기 기록에 섞이지 않는다. 고치면 부른 쪽이 그 프레임의 키프레임으로 만든다.
  */
 import {interpolateGeometry, type Keyframe} from '@/lib/interpolation';
-import type {AnnotationGeometry, GeometryType} from '@/types/dataset';
+import type {
+  AnnotationGeometry,
+  CuboidGeometry,
+  GeometryType,
+  Keypoints3DGeometry,
+  Point3DGeometry,
+  Polygon3DGeometry,
+  Polyline3DGeometry,
+} from '@/types/dataset';
 
 /** 이 파일이 읽는 칸. 스토어의 객체(`EditorAnnotation`)가 만족한다. */
 export interface FrameAnnotation {
@@ -135,4 +143,72 @@ export function annotationsAtFrame<A extends FrameAnnotation>(
     if (virtual) out.push(virtual);
   }
   return out;
+}
+
+/** 객체 id(가상이면 그 트랙)의 트랙. 트랙이 없으면 null 이다. */
+export function trackOfId(
+  annotations: readonly FrameAnnotation[],
+  id: string
+): string | null {
+  return (
+    parseVirtualId(id)?.trackId ?? annotations.find(a => a.id === id)?.trackId ?? null
+  );
+}
+
+/**
+ * 프레임을 옮길 때 선택을 따라가게 한다. 트랙에 든 객체는 `frame` 에 보이는 같은 트랙의 객체(키프레임 또는 가상
+ * 객체)로 바꾸고, 그 프레임에 트랙이 없으면(구간 밖) 그대로 둔다(N 으로 이어 갈 수 있게). 트랙이 없는 객체도 그대로
+ * 둔다. 바뀐 것이 없으면 같은 배열을 준다.
+ */
+export function followSelection(
+  selectedIds: readonly string[],
+  annotations: readonly FrameAnnotation[],
+  frame: number
+): readonly string[] {
+  if (selectedIds.length === 0) return selectedIds;
+  const visibleByTrack = new Map<string, string>();
+  for (const a of annotationsAtFrame(annotations, frame)) {
+    if (a.trackId) visibleByTrack.set(a.trackId, a.id);
+  }
+  const next: string[] = [];
+  for (const id of selectedIds) {
+    const trackId = trackOfId(annotations, id);
+    const moved = (trackId && visibleByTrack.get(trackId)) || id;
+    if (!next.includes(moved)) next.push(moved);
+  }
+  const same =
+    next.length === selectedIds.length && next.every((id, i) => id === selectedIds[i]);
+  return same ? selectedIds : next;
+}
+
+function mean(points: ReadonlyArray<readonly [number, number, number]>) {
+  if (points.length === 0) return null;
+  const sum = [0, 0, 0];
+  for (const p of points) for (let k = 0; k < 3; k++) sum[k] += p[k];
+  return sum.map(v => v / points.length) as [number, number, number];
+}
+
+/** 트랙 경로에 쓰는 도형의 중심. 3D 도형이 아니면 null 이다. */
+export function geometryCenter(
+  type: GeometryType,
+  geometry: AnnotationGeometry
+): [number, number, number] | null {
+  switch (type) {
+    case 'cuboid':
+      return [...(geometry as CuboidGeometry).position];
+    case 'point_3d': {
+      const g = geometry as Point3DGeometry;
+      return [g.x, g.y, g.z];
+    }
+    case 'polyline_3d':
+      return mean((geometry as Polyline3DGeometry).points);
+    case 'polygon_3d':
+      return mean((geometry as Polygon3DGeometry).exterior);
+    case 'keypoints_3d':
+      return mean(
+        (geometry as Keypoints3DGeometry).nodes.map(n => [n.x, n.y, n.z] as const)
+      );
+    default:
+      return null;
+  }
 }

@@ -163,6 +163,17 @@ import {
   type TextureCorrespondence,
   type TextureRegistration,
 } from '@/lib/sample-meta';
+import {
+  annotationsAtFrame,
+  followSelection,
+  isVirtualId,
+  parseVirtualId,
+  trackFrameState,
+  trackKeyframes,
+  geometryCenter,
+  trackOfId,
+  virtualId,
+} from '@/lib/sequence-frames';
 import {useSequenceFrames} from '@/lib/useSequenceFrames';
 import {cn} from '@/ui/cn';
 import {
@@ -174,6 +185,7 @@ import {
   type SelectMode,
 } from '@/store/annotation-editor';
 import type {
+  AnnotationGeometry,
   AnnotationRow,
   ClassDef,
   ClassGeometryType,
@@ -869,6 +881,133 @@ export default function Editor3D({
   } = useAnnotationEditor();
 
   const canUndo = useAnnotationEditor(s => s.annotations.length >= 0);
+
+  // 시퀀스: 장면 · 메뉴는 지금 프레임에 보이는 객체(키프레임 + 보간한 가상 객체)를 받는다. 객체 패널 · 시간줄은
+  // 모든 키프레임을 받는다. 단일 클라우드는 스토어의 목록 그대로다.
+  const frameAnnotations = useMemo(
+    () => (isSequence ? annotationsAtFrame(annotations, currentFrame) : annotations),
+    [isSequence, annotations, currentFrame]
+  );
+  // 가상 객체는 스토어에 없다. 지우기 · 잠금 · 숨김 · 클래스 바꾸기는 가상 id 를 걸러 아무것도 하지 않는다(2D 와
+  // 같다. 빈 되돌리기 단계를 만들지 않는다). 도형 고치기만 그 프레임의 키프레임을 만든다(`commitTrackedEdit`).
+  const realSelectedIds = useMemo(
+    () => selectedIds.filter(id => !isVirtualId(id)),
+    [selectedIds]
+  );
+  const materializeKeyframe = useAnnotationEditor(s => s.materializeKeyframe);
+  const addKeyframe = useAnnotationEditor(s => s.addKeyframe);
+  const removeKeyframe = useAnnotationEditor(s => s.removeKeyframe);
+  const mergeIntoTrack = useAnnotationEditor(s => s.mergeIntoTrack);
+  const assignToTrack = useAnnotationEditor(s => s.assignToTrack);
+  const detachFromTrack = useAnnotationEditor(s => s.detachFromTrack);
+  const commitTrackedEdit = useCallback(
+    (id: string, geometry: AnnotationGeometry) => {
+      const virt = parseVirtualId(id);
+      if (virt) {
+        materializeKeyframe({trackId: virt.trackId, frame: virt.frame, geometry});
+        return;
+      }
+      updateAnnotation(id, {geometry});
+    },
+    [materializeKeyframe, updateAnnotation]
+  );
+  const deleteReal = useCallback(
+    (ids: string[]) => {
+      const real = ids.filter(id => !isVirtualId(id));
+      if (real.length > 0) deleteAnnotations(real);
+    },
+    [deleteAnnotations]
+  );
+  const changeClassReal = useCallback(
+    (id: string, classId: string) => {
+      if (!isVirtualId(id)) updateAnnotation(id, {classId});
+    },
+    [updateAnnotation]
+  );
+  const toggleLockReal = useCallback(
+    (id: string) => {
+      if (!isVirtualId(id)) toggleLock(id);
+    },
+    [toggleLock]
+  );
+  const toggleVisibilityReal = useCallback(
+    (id: string) => {
+      if (!isVirtualId(id)) toggleVisibility(id);
+    },
+    [toggleVisibility]
+  );
+  // 고른 트랙(하나만 골랐을 때)의 키프레임 경로. 장면이 점선으로 잇는다.
+  const trackPath = useMemo(() => {
+    if (!isSequence || selectedIds.length !== 1) return null;
+    const trackId = trackOfId(annotations, selectedIds[0]);
+    if (!trackId) return null;
+    const keys = trackKeyframes(annotations, trackId);
+    if (keys.length < 2) return null;
+    const points = keys
+      .map(a => geometryCenter(a.geometryType, a.geometry))
+      .filter((p): p is [number, number, number] => p !== null);
+    const color = classes.find(c => c.id === keys[0].classId)?.color ?? '#888888';
+    return {points, color};
+  }, [isSequence, selectedIds, annotations, classes]);
+  // 프레임을 넘기면 고른 트랙이 고른 채로 남는다(그 프레임의 키프레임 · 가상 객체로 바꾼다).
+  useEffect(() => {
+    if (!isSequence) return;
+    const state = useAnnotationEditor.getState();
+    const next = followSelection(state.selectedIds, state.annotations, currentFrame);
+    if (next !== state.selectedIds) setSelection([...next]);
+  }, [isSequence, currentFrame, setSelection]);
+  // N: 고른 객체의 트랙에 지금 프레임의 키프레임을 더한다(트랙이 없으면 만든다). 가상 객체면 그 트랙이다.
+  const handleAddKeyframe = useCallback(
+    (id: string) => {
+      const state = useAnnotationEditor.getState();
+      const trackId = parseVirtualId(id)?.trackId;
+      const sourceId = trackId ? trackKeyframes(state.annotations, trackId)[0]?.id : id;
+      if (!sourceId) return;
+      const created = addKeyframe(sourceId, state.currentFrame);
+      if (created) setSelection([created]);
+    },
+    [addKeyframe, setSelection]
+  );
+  // Shift+N: 지금 프레임의 키프레임을 지운다. 구간 안이면 그 자리의 가상 객체를 고른다.
+  const handleRemoveKeyframe = useCallback(
+    (id: string) => {
+      const state = useAnnotationEditor.getState();
+      const trackId = trackOfId(state.annotations, id);
+      if (!trackId) return;
+      const frame = state.currentFrame;
+      if (!removeKeyframe(trackId, frame)) return;
+      const after = useAnnotationEditor.getState().annotations;
+      if (trackFrameState(after, trackId, frame) === 'interpolated') {
+        setSelection([virtualId(trackId, frame)]);
+      }
+    },
+    [removeKeyframe, setSelection]
+  );
+  const handleMergeTrack = useCallback(
+    (ids: string[]) => {
+      const res = mergeIntoTrack(ids.filter(id => !isVirtualId(id)));
+      if (res.ok) toast.success(t('annotate.track.merged', {count: ids.length}));
+      else toast.error(t(`annotate.track.mergeError.${res.reason}`));
+    },
+    [mergeIntoTrack, t]
+  );
+  const handleDetachTrack = useCallback(
+    (ids: string[]) => {
+      const real = ids.filter(id => !isVirtualId(id));
+      if (real.length === 0) return;
+      detachFromTrack(real);
+      toast.success(t('annotate.track.detached', {count: real.length}));
+    },
+    [detachFromTrack, t]
+  );
+  const handleAssignTrack = useCallback(
+    (id: string, trackId: string) => {
+      const res = assignToTrack(id, trackId);
+      if (res.ok) toast.success(t('annotate.track.assigned'));
+      else toast.error(t(`annotate.track.assignError.${res.reason}`));
+    },
+    [assignToTrack, t]
+  );
   const hasClipboard = useAnnotationEditor(s => s.clipboard.length > 0);
   const temporalState = useAnnotationEditor.temporal.getState();
 
@@ -1956,6 +2095,30 @@ export default function Editor3D({
           handleTogglePlay();
           return;
         }
+        if (e.key.toLowerCase() === 'n') {
+          const {annotations: all, selectedIds: sel} = useAnnotationEditor.getState();
+          const id = sel.length === 1 ? sel[0] : null;
+          const shown = id
+            ? annotationsAtFrame(all, frame).find(a => a.id === id)
+            : null;
+          const source = shown ?? (id ? all.find(a => a.id === id) : null);
+          if (
+            id &&
+            source &&
+            !source.isLocked &&
+            source.geometryType !== 'classification'
+          ) {
+            e.preventDefault();
+            if (e.shiftKey) {
+              if (source.frameIndex === frame && source.trackId && !isVirtualId(id)) {
+                handleRemoveKeyframe(id);
+              }
+            } else if (isVirtualId(id) || source.frameIndex !== frame) {
+              handleAddKeyframe(id);
+            }
+          }
+          return;
+        }
       }
       if (isMeta && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -1986,7 +2149,7 @@ export default function Editor3D({
       }
       if (isMeta && e.key.toLowerCase() === 'a') {
         e.preventDefault();
-        setSelection(annotations.map(a => a.id));
+        setSelection(frameAnnotations.map(a => a.id));
         return;
       }
       if (isMeta && e.key.toLowerCase() === 'd') {
@@ -2039,9 +2202,9 @@ export default function Editor3D({
         return;
       }
       // Tab cycles the selection through the object list (Shift+Tab backwards).
-      if (e.key === 'Tab' && annotations.length > 0) {
+      if (e.key === 'Tab' && frameAnnotations.length > 0) {
         e.preventDefault();
-        const ids = annotations.map(a => a.id);
+        const ids = frameAnnotations.map(a => a.id);
         const cur = selectedIds.length
           ? ids.indexOf(selectedIds[selectedIds.length - 1])
           : -1;
@@ -2155,7 +2318,7 @@ export default function Editor3D({
         else if (activeTool !== 'select') setTool('select');
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
         if (selectedIds.length > 0) {
-          deleteAnnotations(selectedIds);
+          deleteReal(selectedIds);
         }
       } else if (e.key >= '0' && e.key <= '9') {
         // Select the class whose configured digit hotkey matches the key —
@@ -2208,7 +2371,10 @@ export default function Editor3D({
     setShowComments,
     showComments,
     toolFeatures,
-    annotations,
+    frameAnnotations,
+    deleteReal,
+    handleAddKeyframe,
+    handleRemoveKeyframe,
     activeTool,
     setShowGrid,
     showGrid,
@@ -2514,13 +2680,14 @@ export default function Editor3D({
       addAnnotation({classId, geometryType: 'cuboid', geometry}),
     [addAnnotation]
   );
+  // 시퀀스의 가상 객체를 고치면 그 프레임의 키프레임이 된다(`commitTrackedEdit`).
   const handleUpdateCuboid = useCallback(
-    (id: string, geometry: CuboidGeometry) => updateAnnotation(id, {geometry}),
-    [updateAnnotation]
+    (id: string, geometry: CuboidGeometry) => commitTrackedEdit(id, geometry),
+    [commitTrackedEdit]
   );
   const handleUpdateVector3D = useCallback(
-    (id: string, geometry: Vector3DGeometry) => updateAnnotation(id, {geometry}),
-    [updateAnnotation]
+    (id: string, geometry: Vector3DGeometry) => commitTrackedEdit(id, geometry),
+    [commitTrackedEdit]
   );
   const handleApplyCuboidDefaultSize = useCallback(
     (classId: string, dimensions: [number, number, number]) => {
@@ -2729,6 +2896,18 @@ export default function Editor3D({
         onUpdateCuboid={handleUpdateCuboid}
         onUpdateVector3D={handleUpdateVector3D}
         onApplyCuboidDefaultSize={handleApplyCuboidDefaultSize}
+        sequence={
+          isSequence
+            ? {
+                annotations,
+                currentFrame,
+                onAddKeyframe: handleAddKeyframe,
+                onRemoveKeyframe: handleRemoveKeyframe,
+                onAssignTrack: handleAssignTrack,
+                onDetachTrack: handleDetachTrack,
+              }
+            : undefined
+        }
         tagsSection={
           features.tags ? (
             <AnnotationObjectTags
@@ -2747,6 +2926,13 @@ export default function Editor3D({
       handleUpdateVector3D,
       handleApplyCuboidDefaultSize,
       tagMetas,
+      isSequence,
+      annotations,
+      currentFrame,
+      handleAddKeyframe,
+      handleRemoveKeyframe,
+      handleAssignTrack,
+      handleDetachTrack,
     ]
   );
 
@@ -3070,7 +3256,7 @@ export default function Editor3D({
   // Cuboid transform toolbar — stacked below the viewport gizmo (top-right) so
   // it no longer overlaps the gizmo's axis cube.
   const cuboidSelected = selectedIds.some(id =>
-    annotations.some(a => a.id === id && a.geometryType === 'cuboid')
+    frameAnnotations.some(a => a.id === id && a.geometryType === 'cuboid')
   );
   const pcTopRightOverlay = cuboidSelected ? (
     <div
@@ -3178,6 +3364,11 @@ export default function Editor3D({
       renderObjectProperties={renderObjectProperties}
       onReorder={reorderAnnotations}
       onRowContextMenu={handleObjectRowContextMenu}
+      isSequence={isSequence}
+      currentFrame={currentFrame}
+      onSeekFrame={handleSeekFrame}
+      onMergeTrack={isSequence ? handleMergeTrack : undefined}
+      onDetachTrack={isSequence ? handleDetachTrack : undefined}
       segInstances={segInstanceRows}
       activeSegInstanceId={activeSegInstance}
       onSelectSegInstance={handleSelectSegInstance}
@@ -3306,9 +3497,10 @@ export default function Editor3D({
                 worldMarkers={uvRegWorldMarkers}
                 onCloudLoaded={handleCloudLoaded}
                 onFrameMounted={isSequence ? handleFrameMounted : undefined}
+                trackPath={trackPath}
                 onLodShownPointsChange={setLodShownPoints}
                 fileName={sample.name}
-                annotations={annotations}
+                annotations={frameAnnotations}
                 classes={classes}
                 selectedIds={selectedIds}
                 activeTool={activeTool}
@@ -3901,25 +4093,28 @@ export default function Editor3D({
 
         <CanvasContextMenu
           menu={contextMenu}
-          annotations={annotations}
+          annotations={frameAnnotations}
           classes={classes}
           hasClipboard={hasClipboard}
-          hasObjects={annotations.length > 0}
+          hasObjects={frameAnnotations.length > 0}
           hasSelection={selectedIds.length > 0}
+          selectedIds={realSelectedIds}
           onClose={() => setContextMenu(null)}
-          onChangeClass={(id, classId) => updateAnnotation(id, {classId})}
-          onToggleLock={toggleLock}
-          onToggleVisibility={toggleVisibility}
-          onDelete={id => deleteAnnotations([id])}
+          onChangeClass={changeClassReal}
+          onToggleLock={toggleLockReal}
+          onToggleVisibility={toggleVisibilityReal}
+          onDelete={id => deleteReal([id])}
           onCopy={copySelection}
           onCut={() => {
             copySelection();
-            deleteAnnotations(selectedIds);
+            deleteReal(selectedIds);
           }}
+          onMergeTrack={isSequence ? handleMergeTrack : undefined}
+          onDetachTrack={isSequence ? handleDetachTrack : undefined}
           // A cloud's units are metres, so duplicates land in place
           // (gizmo-movable) rather than nudged.
           onDuplicate={() => duplicateSelection()}
-          onSelectAll={() => setSelection(annotations.map(a => a.id))}
+          onSelectAll={() => setSelection(frameAnnotations.map(a => a.id))}
           onDeselect={clearSelection}
           onArrange={handleArrange}
           onPaste={() => {

@@ -66,7 +66,12 @@ describe('annotationTools', () => {
     expect(labels(single)).toContain('annotate.help.clonePrev');
     expect(labels(sequence)).not.toContain('annotate.help.clonePrev');
     expect(labels(sequence)).toEqual(
-      expect.arrayContaining(['annotate.help.seqPlay', 'annotate.help.seqStep'])
+      expect.arrayContaining([
+        'annotate.help.seqPlay',
+        'annotate.help.seqStep',
+        'annotate.help.seqKeyframe',
+        'annotate.help.seqKeyframeRemove',
+      ])
     );
   });
 

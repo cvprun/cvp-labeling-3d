@@ -1,3 +1,4 @@
+import type {EditorAnnotation} from '@/store/annotation-editor';
 import type {ClassDef} from '@/types/dataset';
 
 import ObjectsPanel from '@/components/ObjectsPanel';
@@ -158,5 +159,43 @@ export const LabelsOnly: Story = {
       },
     ],
     selectedIds: ['l1'],
+  },
+};
+
+const box = (
+  id: string,
+  frameIndex: number,
+  trackId: string | null,
+  x: number
+): EditorAnnotation => ({
+  id,
+  serverId: null,
+  classId: 'c1',
+  geometryType: 'cuboid',
+  geometry: {position: [x, 0, 0], dimensions: [1, 1, 1], rotation: [0, 0, 0]},
+  isLocked: false,
+  isHidden: false,
+  frameIndex,
+  trackId,
+});
+
+/**
+ * 시퀀스: 키프레임이 셋인 트랙은 접는 묶음이고(f0–24), 한 프레임에만 있는 객체는 낱 행이다. 장면에서 트랙의 보간
+ * 객체(`virt_track-a_12`)를 골라 묶음이 고른 것으로 보이고, 지금 프레임(12)의 배지가 강조된다.
+ */
+export const Sequence: Story = {
+  args: {
+    classes,
+    isSequence: true,
+    currentFrame: 12,
+    annotations: [
+      box('k0', 0, 'track-a', 0),
+      box('k1', 12, 'track-a', 4),
+      box('k2', 24, 'track-a', 8),
+      box('lone', 5, null, -3),
+    ],
+    selectedIds: ['virt_track-a_12'],
+    onMergeTrack: () => {},
+    onDetachTrack: () => {},
   },
 };

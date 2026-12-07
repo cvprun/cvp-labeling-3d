@@ -431,6 +431,8 @@ export const SEQUENCE_SHORTCUT_GROUP: ShortcutGroup = {
     {label: 'annotate.help.seqStep', keys: ['key:←', 'key:→']},
     {label: 'annotate.help.seqStep10', keys: ['key:Shift', 'key:←', 'key:→']},
     {label: 'annotate.help.seqEnds', keys: ['key:Home', 'key:End']},
+    {label: 'annotate.help.seqKeyframe', keys: ['key:N']},
+    {label: 'annotate.help.seqKeyframeRemove', keys: ['key:Shift', 'key:N']},
   ],
 };
 

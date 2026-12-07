@@ -6,6 +6,7 @@ import {
   ArrowUp,
   ArrowUpToLine,
   ClipboardPaste,
+  Combine,
   Copy,
   CopyPlus,
   Eye,
@@ -15,6 +16,7 @@ import {
   PaintBucket,
   Scissors,
   Shrink,
+  Split,
   SquareDashedMousePointer,
   Trash2,
   Unlock,
@@ -42,6 +44,8 @@ interface CanvasContextMenuProps {
   hasClipboard?: boolean;
   hasObjects?: boolean;
   hasSelection?: boolean;
+  /** 고른 객체 id(시퀀스의 트랙 동작이 읽는다). 보간한 가상 객체는 빼고 준다. */
+  selectedIds?: string[];
   onClose: () => void;
   onChangeClass?: (id: string, classId: string) => void;
   onToggleLock?: (id: string) => void;
@@ -62,6 +66,10 @@ interface CanvasContextMenuProps {
   onSnapCuboidToGround?: () => void;
   /** Paint the points inside the right-clicked cuboid as an instance. */
   onPaintCuboidPoints?: () => void;
+  /** 고른 것을 트랙 하나로 합친다(시퀀스에서만 준다). */
+  onMergeTrack?: (ids: string[]) => void;
+  /** 고른 것을 트랙에서 뗀다(시퀀스에서만 준다). */
+  onDetachTrack?: (ids: string[]) => void;
 }
 
 function CanvasContextMenu({
@@ -71,6 +79,7 @@ function CanvasContextMenu({
   hasClipboard = false,
   hasObjects = false,
   hasSelection = false,
+  selectedIds = [],
   onClose,
   onChangeClass,
   onToggleLock,
@@ -86,6 +95,8 @@ function CanvasContextMenu({
   onFitCuboidToPoints,
   onSnapCuboidToGround,
   onPaintCuboidPoints,
+  onMergeTrack,
+  onDetachTrack,
 }: CanvasContextMenuProps) {
   const {t} = useEditorI18n();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -136,6 +147,14 @@ function CanvasContextMenu({
     ? (annotations.find(a => a.id === menu.annotationId) ?? null)
     : null;
   // Right-clicking an object selects it, so target implies a live selection.
+  // 트랙 동작(시퀀스에서만 처리기를 준다). 합치기는 같은 지오메트리 2개 이상, 떼기는 트랙에 든 것이 하나라도 있을 때.
+  const selectedAnns = annotations.filter(a => selectedIds.includes(a.id));
+  const canMergeTrack =
+    !!onMergeTrack &&
+    selectedAnns.length >= 2 &&
+    selectedAnns.every(a => a.geometryType === selectedAnns[0].geometryType);
+  const canDetachTrack = !!onDetachTrack && selectedAnns.some(a => a.trackId);
+  const hasTrackActions = canMergeTrack || canDetachTrack;
   const selectionActive = hasSelection || !!target;
 
   // Changing class must stay within the object's geometry: only classes of the
@@ -289,6 +308,26 @@ function CanvasContextMenu({
 
           {/* Arrange (PowerPoint's Bring Forward / Send Backward family).
               Meaningless with a single object, so it hides below two. */}
+          {hasTrackActions && (
+            <>
+              {divider('dtrack')}
+              {canMergeTrack &&
+                item(
+                  'track-merge',
+                  t('annotate.track.merge'),
+                  <Combine className="h-3.5 w-3.5" />,
+                  () => onMergeTrack?.(selectedIds)
+                )}
+              {canDetachTrack &&
+                item(
+                  'track-detach',
+                  t('annotate.track.detach'),
+                  <Split className="h-3.5 w-3.5" />,
+                  () => onDetachTrack?.(selectedIds)
+                )}
+            </>
+          )}
+
           {onArrange && annotations.length >= 2 && (
             <>
               {divider('darrange')}

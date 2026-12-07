@@ -1,6 +1,6 @@
 import {memo} from 'react';
 
-import {Ban, Eye, EyeOff, Plus, Ruler, Trash2} from 'lucide-react';
+import {Ban, Diamond, Eye, EyeOff, Plus, Ruler, Split, Trash2} from 'lucide-react';
 
 import Hint from '@/ui/Hint';
 import NumberInput from '@/ui/NumberInput';
@@ -96,6 +96,18 @@ interface ObjectPropertiesProps {
   ) => void;
   /** Object-tags block, already wired to data by the page. Omit to hide it. */
   tagsSection?: React.ReactNode;
+  /**
+   * 시퀀스의 키프레임 · 트랙 칸. 단일 클라우드는 주지 않는다(지금 화면 그대로). `annotations` 는 샘플의 모든
+   * 객체다(트랙의 키프레임 수 · 붙일 수 있는 트랙을 찾는다).
+   */
+  sequence?: {
+    annotations: readonly EditorAnnotation[];
+    currentFrame: number;
+    onAddKeyframe: (id: string) => void;
+    onRemoveKeyframe: (id: string) => void;
+    onAssignTrack: (id: string, trackId: string) => void;
+    onDetachTrack: (ids: string[]) => void;
+  };
 }
 
 function round(n: number): number {
@@ -115,6 +127,7 @@ function ObjectProperties({
   onUpdateVector3D,
   onApplyCuboidDefaultSize,
   tagsSection,
+  sequence,
 }: ObjectPropertiesProps) {
   const {t} = useEditorI18n();
 
@@ -504,6 +517,113 @@ function ObjectProperties({
     </label>
   );
 
+  // 시퀀스: 이 객체의 프레임, 지금 프레임에 키프레임 더하기 · 지우기, 트랙(떼기) 또는 붙일 트랙 고르기.
+  const sequenceControls = (() => {
+    if (!sequence) return null;
+    const {annotations, currentFrame} = sequence;
+    const onKeyframe = selected.frameIndex === currentFrame;
+    const trackId = selected.trackId ?? null;
+    const keyframeCount = trackId
+      ? annotations.filter(a => a.trackId === trackId).length
+      : 0;
+    // 붙일 수 있는 트랙: 지오메트리가 같고, 이 객체의 프레임에 키프레임이 없는 것.
+    const assignable: Array<{trackId: string; label: string}> = [];
+    if (!trackId) {
+      const byTrack = new Map<string, EditorAnnotation[]>();
+      for (const a of annotations) {
+        if (!a.trackId || a.geometryType !== selected.geometryType) continue;
+        byTrack.set(a.trackId, [...(byTrack.get(a.trackId) ?? []), a]);
+      }
+      for (const [id, members] of byTrack) {
+        if (members.some(m => m.frameIndex === selected.frameIndex)) continue;
+        const name = classes.find(c => c.id === members[0].classId)?.name ?? '';
+        assignable.push({
+          trackId: id,
+          label: t('annotate.track.optionLabel', {
+            name: name || t('annotate.track.untitled'),
+            count: members.length,
+          }),
+        });
+      }
+    }
+    return (
+      <div className="flex flex-col gap-1.5 border-t pt-2">
+        {selected.frameIndex !== null && selected.frameIndex !== undefined && (
+          <p className="text-[10px] text-muted-foreground">
+            {t('annotate.timeline.frameLabel')} {selected.frameIndex}
+          </p>
+        )}
+        <div className="flex gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 flex-1 text-xs"
+            onClick={() => sequence.onAddKeyframe(selected.id)}
+            disabled={selected.isLocked || onKeyframe}
+          >
+            <Diamond className="mr-1 h-3 w-3" />
+            {t('annotate.addKeyframe', {frame: currentFrame})}
+          </Button>
+          {onKeyframe && trackId && (
+            <Hint label={t('annotate.timeline.removeKeyframe')}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7 text-destructive"
+                aria-label={t('annotate.timeline.removeKeyframe')}
+                disabled={selected.isLocked}
+                onClick={() => sequence.onRemoveKeyframe(selected.id)}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            </Hint>
+          )}
+        </div>
+        {trackId ? (
+          <div className="flex items-center gap-1.5">
+            <span className="flex-1 truncate font-mono text-[10px] text-muted-foreground">
+              {t('annotate.track.label')} {trackId.slice(0, 8)} ·{' '}
+              {t('annotate.track.keyframes', {count: keyframeCount})}
+            </span>
+            <Hint label={t('annotate.track.detach')}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-7 w-7"
+                aria-label={t('annotate.track.detach')}
+                onClick={() => sequence.onDetachTrack([selected.id])}
+              >
+                <Split className="h-3.5 w-3.5" />
+              </Button>
+            </Hint>
+          </div>
+        ) : assignable.length > 0 ? (
+          <label className="flex flex-col gap-1 text-[10px] text-muted-foreground">
+            {t('annotate.track.assignLabel')}
+            <Select
+              value=""
+              onValueChange={value => sequence.onAssignTrack(selected.id, value)}
+            >
+              <SelectTrigger className="h-7 text-xs">
+                <SelectValue placeholder={t('annotate.track.assignPlaceholder')} />
+              </SelectTrigger>
+              <SelectContent>
+                {assignable.map(tr => (
+                  <SelectItem key={tr.trackId} value={tr.trackId} className="text-xs">
+                    {tr.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </label>
+        ) : null}
+      </div>
+    );
+  })();
+
   // A classification label has no geometry to edit and is scoped to the whole
   // sample, so the geometry editor does not apply. Its class is shown read-only: re-pointing it at another class is
   // what toggling the two labels in the Classes panel already does, and doing
@@ -543,6 +663,7 @@ function ObjectProperties({
       <div className="flex flex-col gap-2 p-2">
         {classSelect}
         {renderGeometry()}
+        {sequenceControls}
       </div>
       {tagsSection && <div className="border-t">{tagsSection}</div>}
     </div>

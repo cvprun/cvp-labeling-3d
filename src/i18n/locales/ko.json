@@ -356,7 +356,9 @@
       "visOccluded": "가려짐",
       "visVisible": "보임",
       "wheel": "휠",
-      "zoom": "확대/축소"
+      "zoom": "확대/축소",
+      "seqKeyframe": "지금 프레임에 키프레임 더하기",
+      "seqKeyframeRemove": "지금 프레임의 키프레임 지우기"
     },
     "issues": {
       "anonymous": "알 수 없음",
@@ -425,7 +427,9 @@
       "showSelected": "선택 표시",
       "title": "오브젝트",
       "unlock": "잠금 해제",
-      "unlockSelected": "선택 잠금 해제"
+      "unlockSelected": "선택 잠금 해제",
+      "collapse": "트랙 접기",
+      "expand": "트랙 펼치기"
     },
     "octree": {
       "building": "3D 최적화 중… {{percent}}%",
@@ -646,7 +650,8 @@
       "seekToObject": "객체가 있는 프레임으로 이동",
       "segmentation": "점 분할",
       "title": "시간줄",
-      "zoomReset": "확대 초기화 (마우스 휠: 확대/축소, Shift+휠: 좌우 이동)"
+      "zoomReset": "확대 초기화 (마우스 휠: 확대/축소, Shift+휠: 좌우 이동)",
+      "removeKeyframe": "키프레임 삭제"
     },
     "title": "라벨링 편집기",
     "tools": {
@@ -701,7 +706,34 @@
     "zoomCustom": "직접 입력",
     "zoomIn": "확대",
     "zoomLevel": "배율",
-    "zoomOut": "축소"
+    "zoomOut": "축소",
+    "addKeyframe": "프레임 {{frame}} 에 키프레임",
+    "track": {
+      "assignError": {
+        "frame": "해당 트랙에 이미 이 프레임의 키프레임이 있습니다.",
+        "missing": "해당 트랙이 더 이상 존재하지 않습니다.",
+        "type": "객체의 지오메트리 타입이 트랙과 일치하지 않습니다."
+      },
+      "assignLabel": "기존 트랙에 이어붙이기",
+      "assignPlaceholder": "트랙 선택…",
+      "assigned": "트랙에 추가했습니다.",
+      "detach": "트랙에서 분리",
+      "detached_one": "{{count}}개 객체를 트랙에서 분리했습니다.",
+      "detached_other": "{{count}}개 객체를 트랙에서 분리했습니다.",
+      "keyframes_one": "키프레임 {{count}}개",
+      "keyframes_other": "키프레임 {{count}}개",
+      "label": "트랙",
+      "merge": "트랙으로 병합",
+      "mergeError": {
+        "count": "병합하려면 객체를 2개 이상 선택하세요.",
+        "frame": "선택한 두 객체가 같은 프레임에 있습니다 — 트랙은 프레임당 하나만 허용합니다.",
+        "type": "같은 지오메트리 타입의 객체만 병합할 수 있습니다."
+      },
+      "merged_one": "{{count}}개 객체를 트랙으로 병합했습니다.",
+      "merged_other": "{{count}}개 객체를 트랙으로 병합했습니다.",
+      "optionLabel": "{{name}} (키프레임 {{count}})",
+      "untitled": "객체"
+    }
   },
   "keypointPresets": {
     "jointCount_one": "관절 {{count}}개",

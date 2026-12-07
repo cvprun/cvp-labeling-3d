@@ -2,10 +2,13 @@ import {describe, expect, it} from 'vitest';
 
 import {
   annotationsAtFrame,
+  followSelection,
+  geometryCenter,
   isVirtualId,
   parseVirtualId,
   trackFrameState,
   trackKeyframes,
+  trackOfId,
   virtualId,
   type FrameAnnotation,
 } from '@/lib/sequence-frames';
@@ -130,5 +133,49 @@ describe('track helpers', () => {
     expect(trackFrameState(ROWS, 't', 5)).toBe('interpolated');
     expect(trackFrameState(ROWS, 't', 9)).toBe('outside');
     expect(trackFrameState([ROWS[1]], 't', 1)).toBe('outside');
+  });
+});
+
+describe('followSelection', () => {
+  it('moves a tracked selection to the same track on the new frame', () => {
+    expect(followSelection(['k0'], ROWS, 2)).toEqual(['virt_t_2']);
+    expect(followSelection(['virt_t_2'], ROWS, 4)).toEqual(['k4']);
+    expect(followSelection(['virt_t_2', 'k4'], ROWS, 6)).toEqual(['virt_t_6']);
+  });
+
+  it('keeps an untracked object and a track outside its span', () => {
+    const selected = ['lone', 'k8'];
+    expect(followSelection(selected, ROWS, 9)).toBe(selected);
+    expect(followSelection([], ROWS, 1)).toEqual([]);
+  });
+
+  it('finds the track of a keyframe or a virtual id', () => {
+    expect(trackOfId(ROWS, 'k4')).toBe('t');
+    expect(trackOfId(ROWS, 'virt_t_5')).toBe('t');
+    expect(trackOfId(ROWS, 'lone')).toBeNull();
+    expect(trackOfId(ROWS, 'gone')).toBeNull();
+  });
+});
+
+describe('geometryCenter', () => {
+  it('gives the center of each 3D shape and null otherwise', () => {
+    expect(
+      geometryCenter('cuboid', {
+        position: [1, 2, 3],
+        dimensions: [1, 1, 1],
+        rotation: [0, 0, 0],
+      })
+    ).toEqual([1, 2, 3]);
+    expect(geometryCenter('point_3d', {x: 4, y: 5, z: 6})).toEqual([4, 5, 6]);
+    expect(
+      geometryCenter('polyline_3d', {
+        points: [
+          [0, 0, 0],
+          [2, 4, 6],
+        ],
+      })
+    ).toEqual([1, 2, 3]);
+    expect(geometryCenter('polyline_3d', {points: []})).toBeNull();
+    expect(geometryCenter('classification', {})).toBeNull();
   });
 });

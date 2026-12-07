@@ -112,6 +112,7 @@ import {
 import {fetchRange} from '@/lib/range-fetch';
 import type {SampleDownloadProgress} from '@/host/host';
 import {isRegistrationSolvable, type TextureRegistration} from '@/lib/sample-meta';
+import {isVirtualId} from '@/lib/sequence-frames';
 import {
   snapMarkerColor,
   snapMarkerRadius,
@@ -618,6 +619,10 @@ interface PointCloudCanvasProps {
    * 카메라를 맞춘다.
    */
   sequenceFrame?: SequenceFrameInput | null;
+  /**
+   * 시퀀스에서 고른 트랙의 경로: 키프레임의 중심을 프레임 순으로 잇는 점선과 키프레임마다 점. 없으면 그리지 않는다.
+   */
+  trackPath?: {points: Array<[number, number, number]>; color: string} | null;
   /**
    * Streaming-LOD source: the sample's CVPO octree derivative, served with
    * Range support. When set (and `data` is not), the canvas renders
@@ -1293,6 +1298,7 @@ function PointCloudCanvasInner(
     worldMarkers = [],
     onCloudLoaded,
     onFrameMounted,
+    trackPath = null,
     onLodShownPointsChange,
     segVisibilityMode = 'all',
     hiddenSegClassIds,
@@ -5020,10 +5026,19 @@ function PointCloudCanvasInner(
         const edgeColor = isSelected
           ? baseColor.clone().lerp(new THREE.Color(0xffffff), 0.6)
           : baseColor.clone();
+        // 시퀀스의 보간한 가상 객체는 점선이다(고치면 그 프레임의 키프레임이 된다).
+        const dash = Math.max(w, h, d) * 0.08;
         const line = new THREE.LineSegments(
           edges,
-          new THREE.LineBasicMaterial({color: edgeColor})
+          isVirtualId(ann.id)
+            ? new THREE.LineDashedMaterial({
+                color: edgeColor,
+                dashSize: dash,
+                gapSize: dash * 0.6,
+              })
+            : new THREE.LineBasicMaterial({color: edgeColor})
         );
+        if (isVirtualId(ann.id)) line.computeLineDistances();
         group.add(line);
 
         // The fill doubles as the face-level pick target, so it stays in the
@@ -5049,6 +5064,61 @@ function PointCloudCanvasInner(
       cancelled = true;
     };
   }, [isReady, annotations, classes, selectedIds, objectOpacity, fillMode, colorMode]);
+
+  // 시퀀스: 고른 트랙의 키프레임 경로(점선 + 키프레임 점). 트랙이 바뀌거나 키프레임이 움직이면 다시 그린다.
+  const trackPathGroupRef = useRef<import('three').Group | null>(null);
+  useEffect(() => {
+    if (!isReady) return;
+    const ctx = ctxRef.current;
+    if (!ctx) return;
+    let cancelled = false;
+    (async () => {
+      const THREE = await import('three');
+      if (cancelled || !ctxRef.current) return;
+      let group = trackPathGroupRef.current;
+      if (!group) {
+        group = new THREE.Group();
+        group.name = 'track-path';
+        trackPathGroupRef.current = group;
+        scaledMarkerGroupsRef.current.add(group);
+        ctx.scene.add(group);
+      }
+      clearGroup(group);
+      if (trackPath && trackPath.points.length >= 2) {
+        const color = new THREE.Color(trackPath.color);
+        const dash = Math.max(0.05, cloudRadius * 0.01);
+        const geo = new THREE.BufferGeometry().setFromPoints(
+          trackPath.points.map(([x, y, z]) => new THREE.Vector3(x, y, z))
+        );
+        const line = new THREE.Line(
+          geo,
+          new THREE.LineDashedMaterial({
+            color,
+            dashSize: dash,
+            gapSize: dash,
+            transparent: true,
+            opacity: 0.8,
+          })
+        );
+        line.computeLineDistances();
+        group.add(line);
+        const r = Math.max(0.02, cloudRadius * 0.008);
+        for (const [x, y, z] of trackPath.points) {
+          const m = createPointMarker(THREE, {
+            color: color.getHex(),
+            radius: r,
+            variant: 'dot',
+          });
+          m.position.set(x, y, z);
+          group.add(m);
+        }
+      }
+      ctx.requestRedraw();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isReady, trackPath, cloudRadius]);
 
   // TransformControls gizmos for the sole selected cuboid — one per viewport.
   // A single instance only raycasts through its own camera, so the main-view
@@ -5299,21 +5369,28 @@ function PointCloudCanvasInner(
       }
       clearGroup(group);
       const dotR = Math.max(0.02, cloudRadius * 0.012);
+      // 시퀀스의 보간한 가상 객체는 점선으로 그린다.
+      const dashSize = Math.max(0.05, cloudRadius * 0.01);
       const lineFrom = (
         pts: Array<[number, number, number]>,
         color: import('three').Color,
         closed: boolean,
-        opacity = 1
+        opacity = 1,
+        dashed = false
       ) => {
         const vecs = pts.map(([x, y, z]) => new THREE.Vector3(x, y, z));
         if (closed && vecs.length > 0) vecs.push(vecs[0].clone());
         const geo = new THREE.BufferGeometry().setFromPoints(vecs);
-        const mat = new THREE.LineBasicMaterial({color});
+        const mat = dashed
+          ? new THREE.LineDashedMaterial({color, dashSize, gapSize: dashSize * 0.6})
+          : new THREE.LineBasicMaterial({color});
         if (opacity < 1) {
           mat.transparent = true;
           mat.opacity = opacity;
         }
-        return new THREE.Line(geo, mat);
+        const line = new THREE.Line(geo, mat);
+        if (dashed) line.computeLineDistances();
+        return line;
       };
       const dot = (
         x: number,
@@ -5360,19 +5437,20 @@ function PointCloudCanvasInner(
         const color = new THREE.Color(
           annotationColor(ann.id, ann.classId, classes, colorMode)
         );
+        const virtual = isVirtualId(ann.id);
         if (ann.geometryType === 'point_3d') {
           const g = ann.geometry as Point3DGeometry;
-          const m = dot(g.x, g.y, g.z, color);
+          const m = dot(g.x, g.y, g.z, color, virtual ? 0.6 : 1);
           m.name = ann.id;
           group.add(m);
         } else if (ann.geometryType === 'polyline_3d') {
           const g = ann.geometry as Polyline3DGeometry;
-          const line = lineFrom(g.points, color, false);
+          const line = lineFrom(g.points, color, false, 1, virtual);
           line.name = ann.id;
           group.add(line);
         } else if (ann.geometryType === 'polygon_3d') {
           const g = ann.geometry as Polygon3DGeometry;
-          const line = lineFrom(g.exterior, color, true);
+          const line = lineFrom(g.exterior, color, true, 1, virtual);
           line.name = ann.id;
           group.add(line);
           if (fillMode === 'fill' && objectOpacity > 0) {
@@ -5408,7 +5486,8 @@ function PointCloudCanvasInner(
                   ],
                   color,
                   false,
-                  ghost ? 0.2 : 1
+                  ghost ? 0.2 : 1,
+                  virtual
                 )
               );
             }

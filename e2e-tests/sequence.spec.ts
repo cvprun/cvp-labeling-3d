@@ -1,4 +1,6 @@
-import type {Page} from '@playwright/test';
+import {readFileSync} from 'node:fs';
+
+import type {Locator, Page} from '@playwright/test';
 
 import {dropFiles, fixture} from './files';
 import {expect, test} from './fixtures';
@@ -14,6 +16,63 @@ const zoomReadout = (page: Page) =>
   page.locator('footer').getByRole('button', {name: /^\d+%$/});
 const timeline = (page: Page) => page.getByRole('region', {name: '시간줄'});
 const frameNumber = (page: Page) => page.getByTestId('timeline-frame');
+const trackGroup = (page: Page) => page.getByTestId('track-group');
+/** 객체 패널의 행(묶음 머리가 아닌 것) 가운데 프레임 배지가 `f<frame>` 인 것. */
+const keyframeRow = (page: Page, frame: number) =>
+  page
+    .locator('[role=button][aria-pressed]')
+    .filter({has: page.getByText(`f${frame}`, {exact: true})});
+
+interface Cvp {
+  annotations: {
+    sample_name: string;
+    geometry_type: string;
+    geometry: {position: [number, number, number]};
+    frame_index: number | null;
+    track_id: string | null;
+  }[];
+}
+
+/** 맞는 클래스가 없는 도구를 누르면 뜨는 빠른 만들기 창에서 클래스를 만든다. */
+async function createClassFromTool(page: Page, tool: string, name: string) {
+  await page.getByRole('button', {name: tool}).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('#class-name').fill(name);
+  await dialog.getByRole('button', {name: '저장', exact: true}).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** 원근 보기(가장 큰 캔버스)를 비율 자리에서 끈다. 왼쪽 아래는 도구 안내 카드가 덮는다. */
+async function drag(page: Page, from: [number, number], to: [number, number]) {
+  const boxes = await Promise.all(
+    (await page.locator('canvas').all()).map(canvas => canvas.boundingBox())
+  );
+  const box = boxes
+    .filter(b => b !== null)
+    .sort((a, b) => b.width * b.height - a.width * a.height)[0];
+  if (!box) throw new Error('no canvas');
+  const at = ([fx, fy]: [number, number]) => [
+    box.x + box.width * fx,
+    box.y + box.height * fy,
+  ];
+  const [sx, sy] = at(from);
+  const [ex, ey] = at(to);
+  await page.mouse.move(sx, sy);
+  await page.mouse.down();
+  await page.mouse.move(ex, ey, {steps: 10});
+  await page.mouse.up();
+}
+
+/** 행의 속성을 펼쳐 위치 X 칸을 준다. */
+async function positionX(page: Page, row: Locator) {
+  await row.dblclick();
+  return page.getByRole('spinbutton', {name: 'X', exact: true}).first();
+}
+
+/** 입력 칸 밖으로 초점을 옮긴다(입력 칸 안에서는 편집기가 단축키를 받지 않는다). */
+async function blur(page: Page) {
+  await page.getByRole('tab', {name: '오브젝트', exact: true}).first().click();
+}
 
 async function openSequence(page: Page) {
   await page.goto('/');
@@ -56,4 +115,64 @@ test('plays with Space and stops on the last frame', async ({page}) => {
   await expect(frameNumber(page)).toHaveText('4 / 4');
   await expect(pointStats(page)).toHaveText('541 점 · 0 라벨됨');
   await expect(timeline(page).getByRole('button', {name: '재생'})).toBeVisible();
+});
+
+test('tracks a cuboid across frames, exports its keyframes and interpolates on resume', async ({
+  page,
+}) => {
+  test.slow();
+  await openSequence(page);
+  await createClassFromTool(page, '큐보이드 (B)', 'car');
+  await drag(page, [0.6, 0.3], [0.68, 0.42]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('v');
+
+  // 0 프레임에 그린 큐보이드를 골라 마지막 프레임으로 가서 N: 그 프레임의 키프레임이 생기고 트랙이 된다.
+  await blur(page);
+  await keyframeRow(page, 0).click();
+  await page.keyboard.press('End');
+  await expect(frameNumber(page)).toHaveText('4 / 4');
+  await page.keyboard.press('n');
+  await expect(trackGroup(page)).toHaveCount(1);
+  await expect(trackGroup(page)).toContainText('f0–4');
+
+  // 마지막 키프레임을 X 로 2 m 옮긴다.
+  const x4 = await positionX(page, keyframeRow(page, 4));
+  const start = Number(await x4.inputValue());
+  await x4.fill(String(start + 2));
+  await blur(page);
+  await page.keyboard.press('Control+s');
+  await expect(page.getByText(/\d+:\d{2}:\d{2}.*저장됨$/)).toBeVisible();
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', {name: '모두 내보내기'}).click();
+  const cvp = JSON.parse(readFileSync(await (await download).path(), 'utf8')) as Cvp;
+  const keys = cvp.annotations
+    .filter(a => a.geometry_type === 'cuboid')
+    .sort((a, b) => (a.frame_index ?? 0) - (b.frame_index ?? 0));
+  expect(keys.map(a => [a.sample_name, a.frame_index])).toEqual([
+    ['seq.zip', 0],
+    ['seq.zip', 4],
+  ]);
+  expect(keys[0].track_id).toBeTruthy();
+  expect(keys[1].track_id).toBe(keys[0].track_id);
+  const [x0, x1] = keys.map(a => a.geometry.position[0]);
+  expect(x1 - x0).toBeCloseTo(2, 1);
+
+  // 다시 놓으면 트랙을 이어서 연다. 사이 프레임(2)에서 N 을 누르면 보간한 자리에 키프레임이 생긴다.
+  await page.goto('/');
+  await dropFiles(page, [
+    fixture('seq.zip'),
+    {name: 'seq.cvp.json', content: JSON.stringify(cvp)},
+  ]);
+  await expect(pointStats(page)).toHaveText('461 점 · 0 라벨됨');
+  await expect(trackGroup(page)).toContainText('f0–4');
+  await trackGroup(page).click();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(frameNumber(page)).toHaveText('2 / 4');
+  await page.keyboard.press('n');
+  await expect(trackGroup(page)).toContainText('키프레임 3개');
+  const x2 = await positionX(page, keyframeRow(page, 2));
+  expect(Number(await x2.inputValue())).toBeCloseTo((x0 + x1) / 2, 1);
 });
