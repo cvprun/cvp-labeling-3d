@@ -605,6 +605,7 @@ function TimelinePanel({
                       <span
                         key={`seg-${frame}`}
                         data-testid="timeline-seg-frame"
+                        data-frame={frame}
                         className="absolute top-1/2 h-2 w-1 -translate-x-1/2 -translate-y-1/2 rounded-sm bg-muted-foreground/70"
                         style={{left: `${pct(frame)}%`}}
                       />

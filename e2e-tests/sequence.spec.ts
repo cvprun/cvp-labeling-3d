@@ -63,6 +63,12 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
   await page.mouse.up();
 }
 
+/** 바닥줄에서 라벨된 점 수를 읽는다. */
+async function labeledPoints(page: Page): Promise<number> {
+  const text = await pointStats(page).innerText();
+  return Number(/· ([\d,]+) 라벨됨/.exec(text)?.[1].replace(/,/g, '') ?? NaN);
+}
+
 /** 행의 속성을 펼쳐 위치 X 칸을 준다. */
 async function positionX(page: Page, row: Locator) {
   await row.dblclick();
@@ -175,4 +181,50 @@ test('tracks a cuboid across frames, exports its keyframes and interpolates on r
   await expect(trackGroup(page)).toContainText('키프레임 3개');
   const x2 = await positionX(page, keyframeRow(page, 2));
   expect(Number(await x2.inputValue())).toBeCloseTo((x0 + x1) / 2, 1);
+});
+
+test('keeps point labels per frame through an export and a resume', async ({page}) => {
+  test.slow();
+  await openSequence(page);
+  await createClassFromTool(page, '사각형 세그먼트 (X)', 'ground');
+
+  // 0 프레임은 작게, 2 프레임은 크게 칠한다. 1 프레임은 칠하지 않는다.
+  await drag(page, [0.5, 0.4], [0.58, 0.48]);
+  await expect.poll(() => labeledPoints(page)).toBeGreaterThan(0);
+  const small = await labeledPoints(page);
+  await page.keyboard.press('ArrowRight');
+  await expect(pointStats(page)).toHaveText('481 점 · 0 라벨됨');
+  await page.keyboard.press('ArrowRight');
+  await expect(frameNumber(page)).toHaveText('2 / 4');
+  await expect(pointStats(page)).toHaveText('501 점 · 0 라벨됨');
+  await drag(page, [0.4, 0.3], [0.7, 0.55]);
+  await expect.poll(() => labeledPoints(page)).toBeGreaterThan(small);
+  const large = await labeledPoints(page);
+
+  // 0 프레임으로 돌아가면 그 프레임의 칠이 그대로다.
+  await page.keyboard.press('Home');
+  await expect(pointStats(page)).toHaveText(`461 점 · ${small} 라벨됨`);
+  await expect(page.getByTestId('timeline-seg-frame')).toHaveCount(2);
+
+  await page.keyboard.press('Control+s');
+  await expect(page.getByText(/\d+:\d{2}:\d{2}.*저장됨$/)).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', {name: '모두 내보내기'}).click();
+  const exported = readFileSync(await (await download).path(), 'utf8');
+  const segs = (JSON.parse(exported) as Cvp).annotations.filter(
+    a => a.geometry_type === 'point_segmentation'
+  );
+  expect(segs.map(a => a.frame_index).sort()).toEqual([0, 2]);
+
+  // 다시 놓으면 프레임마다 맞게 칠해 보인다.
+  await page.goto('/');
+  await dropFiles(page, [
+    fixture('seq.zip'),
+    {name: 'seq.cvp.json', content: exported},
+  ]);
+  await expect(pointStats(page)).toHaveText(`461 점 · ${small} 라벨됨`);
+  await page.keyboard.press('ArrowRight');
+  await expect(pointStats(page)).toHaveText('481 점 · 0 라벨됨');
+  await page.keyboard.press('ArrowRight');
+  await expect(pointStats(page)).toHaveText(`501 점 · ${large} 라벨됨`);
 });

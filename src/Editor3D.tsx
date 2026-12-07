@@ -1181,6 +1181,76 @@ export default function Editor3D({
     [serverAnnotations]
   );
 
+  // 시퀀스의 점 분할은 프레임마다 따로다(docs/guides/host-port.md "시퀀스").
+  // - 받은 행: 프레임별로 나눠 둔다. 가지 않은(칠하지 않은) 프레임은 저장 때 받은 그대로 싣는다
+  // - 칠한 프레임: 캔버스가 그 프레임을 떠날 때 내보낸 분할을 `frameSegs` 에 둔다
+  // - 캔버스는 보이는 프레임의 것(칠한 것, 없으면 받은 것)을 받는다
+  const serverSegsByFrame = useMemo(() => {
+    const byFrame = new Map<number | null, SegmentationEntry[]>();
+    if (!isSequence) return byFrame;
+    for (const a of serverAnnotations ?? []) {
+      if (a.geometry_type !== 'point_segmentation') continue;
+      const list = byFrame.get(a.frame_index) ?? [];
+      list.push({
+        classId: a.class_id,
+        geometry: a.geometry as PointSegmentationGeometry,
+      });
+      byFrame.set(a.frame_index, list);
+    }
+    return byFrame;
+  }, [isSequence, serverAnnotations]);
+  const [frameSegs, setFrameSegs] = useState<ReadonlyMap<number, SegmentationEntry[]>>(
+    () => new Map()
+  );
+  // 칠했지만 아직 떠나지 않은 프레임(시간줄의 "점 분할" 줄이 바로 보이게).
+  const [paintedFrames, setPaintedFrames] = useState<ReadonlySet<number>>(
+    () => new Set()
+  );
+  useEffect(() => {
+    setFrameSegs(new Map());
+    setPaintedFrames(new Set());
+  }, [sampleId]);
+  const shownFrameIndex = isSequence ? (sequenceFrames.frame?.index ?? null) : null;
+  const shownFrameIndexRef = useRef(shownFrameIndex);
+  shownFrameIndexRef.current = shownFrameIndex;
+  const canvasSegmentation = useMemo<SegmentationEntry[]>(() => {
+    if (!isSequence) return segmentationItems;
+    if (shownFrameIndex === null) return [];
+    return (
+      frameSegs.get(shownFrameIndex) ?? serverSegsByFrame.get(shownFrameIndex) ?? []
+    );
+  }, [isSequence, segmentationItems, shownFrameIndex, frameSegs, serverSegsByFrame]);
+  const handleFrameLeave = useCallback(
+    (index: number, segmentation: SegmentationEntry[]) => {
+      setFrameSegs(prev => new Map(prev).set(index, segmentation));
+      setPaintedFrames(prev => {
+        if (!prev.has(index)) return prev;
+        const next = new Set(prev);
+        next.delete(index);
+        return next;
+      });
+    },
+    []
+  );
+  // 칠하면 저장할 것이 생긴다. 시퀀스면 그 프레임을 칠한 프레임으로 두고, 재생 중이면 멈춘다.
+  const handleSegmentationChange = useCallback(() => {
+    markDirty();
+    const shown = shownFrameIndexRef.current;
+    if (shown === null) return;
+    setPaintedFrames(prev => (prev.has(shown) ? prev : new Set(prev).add(shown)));
+    if (useAnnotationEditor.getState().isPlaying) setIsPlaying(false);
+  }, [markDirty, setIsPlaying]);
+  const segmentationFrames = useMemo(() => {
+    if (!isSequence) return [];
+    const frames = new Set<number>();
+    for (const [frame, segs] of serverSegsByFrame) {
+      if (frame !== null && segs.length > 0 && !frameSegs.has(frame)) frames.add(frame);
+    }
+    for (const [frame, segs] of frameSegs) if (segs.length > 0) frames.add(frame);
+    for (const frame of paintedFrames) frames.add(frame);
+    return [...frames].sort((a, b) => a - b);
+  }, [isSequence, serverSegsByFrame, frameSegs, paintedFrames]);
+
   // Rows whose geometry the 3D editor does not draw. They stay out of the store
   // and go back unchanged on save, since a save replaces the sample's whole
   // annotation set.
@@ -1686,22 +1756,42 @@ export default function Editor3D({
   // Reused by the raw-data preview so it mirrors what would actually be written.
   const collectSaveItems = useCallback((): ReplaceAnnotationsItem[] => {
     const items: ReplaceAnnotationsItem[] = annotations.map(toEditorItem);
-    // Point-cloud segmentation lives in the 3D canvas (per-point labels), not
-    // the store; collect it as point_segmentation items at save time.
-    const segs = pointCloudCanvasRef.current?.exportSegmentation() ?? [];
-    for (const seg of segs) {
-      items.push({
-        classId: seg.classId,
-        geometryType: 'point_segmentation' as const,
-        geometry: seg.geometry,
-        isLocked: false,
-        isHidden: false,
-        frameIndex: null,
-        trackId: null,
-      });
+    const pushSegs = (
+      segs: readonly SegmentationEntry[],
+      frameIndex: number | null
+    ) => {
+      for (const seg of segs) {
+        items.push({
+          classId: seg.classId,
+          geometryType: 'point_segmentation' as const,
+          geometry: seg.geometry,
+          isLocked: false,
+          isHidden: false,
+          frameIndex,
+          trackId: null,
+        });
+      }
+    };
+    const canvasHandle = pointCloudCanvasRef.current;
+    if (!isSequence) {
+      // Point-cloud segmentation lives in the 3D canvas (per-point labels), not
+      // the store; collect it as point_segmentation items at save time.
+      pushSegs(canvasHandle?.exportSegmentation() ?? [], null);
+      return [...items, ...keptItems.current];
     }
+    // 시퀀스: 받은 것 위에 칠한 프레임을 덮고, 지금 프레임에서 칠한 것은 캔버스에서 바로 내보낸다.
+    const byFrame = new Map<number | null, readonly SegmentationEntry[]>(
+      serverSegsByFrame
+    );
+    for (const [frame, segs] of frameSegs) byFrame.set(frame, segs);
+    const shown = shownFrameIndexRef.current;
+    if (shown !== null && canvasHandle?.segmentationChanged()) {
+      byFrame.set(shown, canvasHandle.exportSegmentation());
+    }
+    const frames = [...byFrame.keys()].sort((a, b) => (a ?? -1) - (b ?? -1));
+    for (const frame of frames) pushSegs(byFrame.get(frame) ?? [], frame);
     return [...items, ...keptItems.current];
-  }, [annotations, toEditorItem]);
+  }, [annotations, toEditorItem, isSequence, serverSegsByFrame, frameSegs]);
 
   const handleShowRawData = useCallback(() => {
     setRawItems(collectSaveItems());
@@ -3553,8 +3643,9 @@ export default function Editor3D({
                 labelTextMode={labelTextMode}
                 fillMode={fillMode}
                 colorMode={colorMode}
-                segmentation={segmentationItems}
-                onSegmentationChange={markDirty}
+                segmentation={canvasSegmentation}
+                onSegmentationChange={handleSegmentationChange}
+                onFrameLeave={isSequence ? handleFrameLeave : undefined}
                 onSelect={handleSelectFromStage}
                 onContextMenu={handleCanvasContextMenu}
                 onAddCuboid={handleAddCuboid}
@@ -3649,6 +3740,7 @@ export default function Editor3D({
                 isPlaying={isPlaying}
                 selectedIds={selectedIds}
                 readyFrames={sequenceFrames.readyFrames}
+                segmentationFrames={segmentationFrames}
                 onSeek={handleSeekFrame}
                 onTogglePlay={handleTogglePlay}
                 onSelectObject={selectAnnotation}

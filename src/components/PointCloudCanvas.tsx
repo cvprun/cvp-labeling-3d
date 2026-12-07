@@ -514,6 +514,8 @@ export interface PointCloudCanvasHandle {
    * per labeled class (RLE-encoded). Empty classes are omitted.
    */
   exportSegmentation: () => SegmentationEntry[];
+  /** 지금 점 객체를 세운 뒤 사용자가 분할을 바꿨는가(시퀀스의 저장이 지금 프레임을 내보낼지 정한다). */
+  segmentationChanged: () => boolean;
   /**
    * Apply a per-point integer label array (e.g. from a .label/.labels/segment.npy
    * file) to the loaded cloud. With `mapping` (file value → class id, null =
@@ -706,6 +708,11 @@ interface PointCloudCanvasProps {
   onCloudLoaded?: (info: PointCloudInfo) => void;
   /** 시퀀스의 프레임을 세울 때마다 부른다. `onCloudLoaded` 는 시퀀스의 첫 프레임에서만 부른다. */
   onFrameMounted?: (index: number, info: PointCloudInfo) => void;
+  /**
+   * 시퀀스에서 다른 프레임을 세우기 직전, 떠나는 프레임에서 분할을 바꿨으면 그 분할을 준다(`exportSegmentation`
+   * 과 같은 꼴). 바꾸지 않았으면 부르지 않는다.
+   */
+  onFrameLeave?: (index: number, segmentation: SegmentationEntry[]) => void;
   /**
    * Points the streaming-LOD path draws right now (its selected, loaded
    * nodes); null whenever the cloud is not on that path.
@@ -1298,6 +1305,7 @@ function PointCloudCanvasInner(
     worldMarkers = [],
     onCloudLoaded,
     onFrameMounted,
+    onFrameLeave,
     trackPath = null,
     onLodShownPointsChange,
     segVisibilityMode = 'all',
@@ -1666,6 +1674,7 @@ function PointCloudCanvasInner(
       setZoomPct,
       zoomBy,
       exportSegmentation: () => exportSegRef.current(),
+      segmentationChanged: () => segDirtyRef.current,
       importPointLabels: (labels, mapping) => importLabelsRef.current(labels, mapping),
       applySegmentation: (entries, mode) => applySegRef.current(entries, mode),
       undoSegmentation: () => undoSegRef.current(),
@@ -2070,6 +2079,15 @@ function PointCloudCanvasInner(
   const classesRef = useRef(classes);
   const segmentationRef = useRef(segmentation);
   const onSegChangeRef = useRef(onSegmentationChange);
+  // 지금 점 객체를 세운 뒤 사용자가 분할을 바꿨는가. 시퀀스에서 프레임을 떠날 때 바꾼 것만 내보낸다.
+  const segDirtyRef = useRef(false);
+  // 시퀀스에서 지금 세운 프레임. 단일 클라우드는 null 이다.
+  const mountedFrameRef = useRef<number | null>(null);
+  const onFrameLeaveRef = useRef(onFrameLeave);
+  const markSegChanged = () => {
+    segDirtyRef.current = true;
+    onSegChangeRef.current?.();
+  };
   // Tracks whether stored segmentation has been painted for the current cloud,
   // so a later prop change (e.g. query refetch) doesn't clobber in-progress edits.
   const segAppliedRef = useRef(false);
@@ -2109,6 +2127,7 @@ function PointCloudCanvasInner(
   classesRef.current = classes;
   segmentationRef.current = segmentation;
   onSegChangeRef.current = onSegmentationChange;
+  onFrameLeaveRef.current = onFrameLeave;
   segVisibilityModeRef.current = segVisibilityMode;
   hiddenSegClassIdsRef.current = hiddenSegClassIds;
 
@@ -2721,7 +2740,7 @@ function PointCloudCanvasInner(
       updateVisibilityRef.current();
       ctxRef.current?.requestRedraw();
       segAppliedRef.current = true;
-      onSegChangeRef.current?.();
+      markSegChanged();
     }
     return {status: 'ok', painted: inside.length, instanceId: instValue};
   }, [repaintColors, resolvePaletteIndex]);
@@ -2945,7 +2964,7 @@ function PointCloudCanvasInner(
       updateVisibilityRef.current();
       ctxRef.current?.requestRedraw();
       segAppliedRef.current = true;
-      onSegChangeRef.current?.();
+      markSegChanged();
       return {status: 'ok', applied, total: labels.length};
     },
     [resolvePaletteIndex, repaintColors]
@@ -3023,7 +3042,7 @@ function PointCloudCanvasInner(
       updateVisibilityRef.current();
       ctxRef.current?.requestRedraw();
       segAppliedRef.current = true;
-      if (changed.length > 0) onSegChangeRef.current?.();
+      if (changed.length > 0) markSegChanged();
       return {status: 'ok', applied, total};
     },
     [resolvePaletteIndex, repaintColors]
@@ -3082,7 +3101,7 @@ function PointCloudCanvasInner(
       updateVisibilityRef.current();
       ctxRef.current?.requestRedraw();
       segAppliedRef.current = true;
-      onSegChangeRef.current?.();
+      markSegChanged();
       return true;
     },
     [repaintColors]
@@ -3119,7 +3138,7 @@ function PointCloudCanvasInner(
       updateVisibilityRef.current();
       ctxRef.current?.requestRedraw();
       segAppliedRef.current = true;
-      onSegChangeRef.current?.();
+      markSegChanged();
       return true;
     },
     [repaintColors]
@@ -3157,7 +3176,7 @@ function PointCloudCanvasInner(
       updateVisibilityRef.current();
       ctxRef.current?.requestRedraw();
       segAppliedRef.current = true;
-      onSegChangeRef.current?.();
+      markSegChanged();
       return true;
     },
     [repaintColors]
@@ -3270,7 +3289,7 @@ function PointCloudCanvasInner(
         ctxRef.current?.requestRedraw();
         segAppliedRef.current = true;
         if (changed.length > 0) {
-          onSegChangeRef.current?.();
+          markSegChanged();
         }
         return {
           clusterCount: appliedClusters,
@@ -3376,10 +3395,19 @@ function PointCloudCanvasInner(
 
   // Repaint stored segmentation when it first becomes available after the cloud
   // is built (annotations often resolve a tick after the buffer loads).
+  // 시퀀스에서 프레임을 바꾸는 렌더는 새 프레임의 분할을 함께 준다. 그것은 그 프레임을 세울 때 칠하므로, 세운
+  // 프레임과 같은 프레임의 분할일 때만 여기서 칠한다.
+  const shownSequenceIndex = sequenceFrame?.index;
   useEffect(() => {
     if (!labelsRef.current || segAppliedRef.current) return;
+    if (
+      shownSequenceIndex !== undefined &&
+      shownSequenceIndex !== mountedFrameRef.current
+    ) {
+      return;
+    }
     applyStoredSegmentation();
-  }, [segmentation, isReady, applyStoredSegmentation]);
+  }, [segmentation, isReady, applyStoredSegmentation, shownSequenceIndex]);
 
   // Assign the active class (or erase) to the points inside the drawn region —
   // the core "draw a region, label the points" action. Surface scope reads the
@@ -3542,7 +3570,7 @@ function PointCloudCanvasInner(
       ctx.requestRedraw();
       // Stored segmentation is now considered loaded, and there are unsaved edits.
       segAppliedRef.current = true;
-      onSegChangeRef.current?.();
+      markSegChanged();
     },
     [repaintColors, resolvePaletteIndex]
   );
@@ -4499,6 +4527,19 @@ function PointCloudCanvasInner(
     }
   ) => {
     const geometry = cloud.geometry;
+    // 시퀀스의 같은 샘플에서 프레임을 바꾸면, 떠나는 프레임에서 바꾼 분할을 버퍼를 갈기 전에 내보낸다.
+    const leaving = mountedFrameRef.current;
+    if (
+      !cloud.fit &&
+      cloud.frameIndex !== undefined &&
+      leaving !== null &&
+      leaving !== cloud.frameIndex &&
+      segDirtyRef.current
+    ) {
+      onFrameLeaveRef.current?.(leaving, exportSegRef.current());
+    }
+    mountedFrameRef.current = cloud.frameIndex ?? null;
+    segDirtyRef.current = false;
     // Set up per-point segmentation buffers. Keep the source colors so the RGB
     // view can be restored and unlabeled points dimmed under labels, then paint
     // into a managed color attribute that segmentation drives.

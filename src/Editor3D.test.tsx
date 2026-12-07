@@ -24,6 +24,8 @@ vi.mock('@/i18n/useEditorI18n', () => ({
 // 세그멘테이션은 시험이 정한 값을 돌려준다. 시험이 정하지 않은 손잡이는 아무것도 하지 않는다.
 const canvas = vi.hoisted(() => ({
   segments: [] as Array<{classId: string; geometry: unknown}>,
+  // 캔버스가 지금 세운 점 객체에서 분할이 바뀌었다고 답하는가(시퀀스의 저장이 묻는다).
+  changed: false,
   // 캔버스가 마지막으로 받은 props. 시험이 캔버스의 알림을 대신 보낼 때 쓴다.
   props: {} as {onLodShownPointsChange?: (count: number | null) => void},
 }));
@@ -32,6 +34,7 @@ vi.mock('@/components/PointCloudCanvas', async () => {
   const handle = new Proxy(
     {
       exportSegmentation: () => canvas.segments,
+      segmentationChanged: () => canvas.changed,
       undoSegmentation: () => false,
       redoSegmentation: () => false,
       cancelPendingShape: () => false,
@@ -165,6 +168,7 @@ describe('Editor3D', () => {
     h.classes = {data: [], isLoading: false};
     h.writable = {writable: true, lockReason: null};
     canvas.segments = [];
+    canvas.changed = false;
     useAnnotationEditor.getState().resetEditor();
   });
 
@@ -898,6 +902,129 @@ describe('Editor3D', () => {
         // 키프레임 프레임으로 가면 그 키프레임을 고른다.
         act(() => store().setCurrentFrame(2));
         await waitFor(() => expect(store().selectedIds).toEqual(['k2']));
+      });
+
+      describe('point labels per frame', () => {
+        const seg = (rle: string, count: number) => ({rle, count, instanceId: 1});
+        const segRow = (id: string, frame: number | null, rle: string) =>
+          row({
+            id,
+            class_id: 'class-seg',
+            geometry_type: 'point_segmentation',
+            geometry: seg(rle, frame === null ? 9 : frame + 1),
+            frame_index: frame,
+          });
+        const SEGS = {
+          data: [
+            segRow('s0', 0, 'AAA'),
+            segRow('s2', 2, 'CCC'),
+            segRow('sn', null, 'NNN'),
+          ],
+          isLoading: false,
+        };
+        type SegProps = {
+          segmentation?: Array<{classId: string; geometry: unknown}>;
+          onFrameLeave?: (index: number, segs: unknown[]) => void;
+        };
+        const segProps = () => canvas.props as SegProps;
+        const segFrames = () =>
+          screen
+            .queryAllByTestId('timeline-seg-frame')
+            .map(el => Number(el.getAttribute('data-frame')));
+
+        async function openSegs() {
+          const replace = vi.fn(
+            (vars: {sampleId: string; items: ReplaceAnnotationsItem[]}) =>
+              Promise.resolve(vars.items.map((_, i) => row({id: `saved-${i}`})))
+          );
+          const {host} = sequenceHost({
+            useAnnotations: () => SEGS,
+            useReplaceAnnotations: () => ({
+              mutate: () => {},
+              mutateAsync: replace,
+              isPending: false,
+            }),
+          });
+          await renderReady(host);
+          await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(0));
+          return replace;
+        }
+        const savedSegs = (replace: ReturnType<typeof vi.fn>) =>
+          (replace.mock.calls[0][0] as {items: ReplaceAnnotationsItem[]}).items
+            .filter(item => item.geometryType === 'point_segmentation')
+            .map(item => [item.frameIndex, (item.geometry as {rle: string}).rle]);
+
+        it('hands the canvas the shown frame labels only', async () => {
+          await openSegs();
+          await waitFor(() =>
+            expect(segProps().segmentation?.map(s => s.geometry)).toEqual([
+              seg('AAA', 1),
+            ])
+          );
+          act(() => store().setCurrentFrame(1));
+          await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(1));
+          expect(segProps().segmentation).toEqual([]);
+          act(() => store().setCurrentFrame(2));
+          await waitFor(() =>
+            expect(segProps().segmentation?.map(s => s.geometry)).toEqual([
+              seg('CCC', 3),
+            ])
+          );
+        });
+
+        it('saves frames it never touched exactly as received', async () => {
+          const replace = await openSegs();
+          canvas.segments = [{classId: 'class-seg', geometry: seg('XXX', 1)}];
+          await userEvent.keyboard('{Control>}s{/Control}');
+          await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+          expect(savedSegs(replace)).toEqual([
+            [null, 'NNN'],
+            [0, 'AAA'],
+            [2, 'CCC'],
+          ]);
+        });
+
+        it('keeps a painted frame when leaving and coming back, and saves it on its frame', async () => {
+          const replace = await openSegs();
+          // 0 프레임을 칠하고 떠나면 캔버스가 그 분할을 알린다.
+          act(() =>
+            segProps().onFrameLeave?.(0, [
+              {classId: 'class-seg', geometry: seg('PPP', 1)},
+            ])
+          );
+          act(() => store().setCurrentFrame(1));
+          await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(1));
+          // 1 프레임은 지금 칠하는 중이다(캔버스가 바뀌었다고 답한다).
+          canvas.changed = true;
+          canvas.segments = [{classId: 'class-seg', geometry: seg('QQQ', 2)}];
+          act(() => store().setCurrentFrame(0));
+          await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(0));
+          expect(segProps().segmentation?.map(s => s.geometry)).toEqual([
+            seg('PPP', 1),
+          ]);
+          expect(segFrames()).toEqual([0, 2]);
+
+          await userEvent.keyboard('{Control>}s{/Control}');
+          await waitFor(() => expect(replace).toHaveBeenCalledTimes(1));
+          // 보이는 프레임(0)에서 캔버스가 바뀌었다고 답하면 캔버스의 것을 싣는다.
+          expect(savedSegs(replace)).toEqual([
+            [null, 'NNN'],
+            [0, 'QQQ'],
+            [2, 'CCC'],
+          ]);
+        });
+
+        it('marks the painted frame on the timeline and pauses playback', async () => {
+          await openSegs();
+          act(() => store().setCurrentFrame(1));
+          await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(1));
+          act(() => store().setIsPlaying(true));
+          act(() =>
+            (canvas.props as {onSegmentationChange: () => void}).onSegmentationChange()
+          );
+          expect(store().isPlaying).toBe(false);
+          expect(segFrames()).toEqual([0, 1, 2]);
+        });
       });
 
       it('leaves the store alone when an interpolated object is deleted', async () => {
