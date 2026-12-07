@@ -5,6 +5,8 @@ import {DEFAULT_ZOOM_LIMITS} from '@/lib/camera-zoom-limits';
 import {DEFAULT_RENDER_STYLE} from '@/lib/dimension-render';
 import {DEFAULT_SNAP_SETTINGS, type SnapSettings} from '@/lib/dimension-snap';
 import {DEFAULT_GUIDE_STYLE} from '@/lib/guide-render';
+import {interpolateGeometry, type Keyframe} from '@/lib/interpolation';
+import {DEFAULT_SEQUENCE_FPS} from '@/lib/sample-meta';
 import {
   DEFAULT_SNAP_MARKER_STYLE,
   SNAP_MARKER_SCALE_MAX,
@@ -364,8 +366,9 @@ export interface EditorAnnotation {
   isLocked: boolean;
   isHidden: boolean;
   /**
-   * 서버 행의 `frame_index` · `track_id`. 3D 편집기는 쓰지 않고 저장할 때 받은 그대로 돌려보낸다(다른
-   * 형식에서 가져온 행의 값을 지우지 않는다). 새로 만든 객체는 null 이다.
+   * 서버 행의 `frame_index` · `track_id`. 단일 클라우드는 쓰지 않고 저장할 때 받은 그대로 돌려보낸다(다른
+   * 형식에서 가져온 행의 값을 지우지 않는다). 새로 만든 객체는 null 이다. 시퀀스(`sampleType: 'sequence'`)는
+   * 프레임 번호와 트랙 id 로 쓴다(docs/guides/host-port.md "시퀀스").
    */
   frameIndex?: number | null;
   trackId?: string | null;
@@ -380,6 +383,20 @@ export type AddAnnotationInput = Omit<
   'id' | 'serverId' | 'isLocked' | 'isHidden' | 'frameIndex' | 'trackId'
 > &
   Partial<Pick<EditorAnnotation, 'isLocked' | 'isHidden'>>;
+
+/** 편집기가 연 샘플의 꼴. 시퀀스 판정(`sampleSequenceMeta`)이 참일 때만 `'sequence'` 다. */
+export type EditorSampleType = 'cloud' | 'sequence';
+
+/** 트랙 합치기 · 붙이기를 거절한 까닭. */
+export type TrackMergeRefusal = 'count' | 'type' | 'frame';
+export type TrackAssignRefusal = 'missing' | 'type' | 'frame';
+
+function newTrackId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return crypto.randomUUID();
+  }
+  return `tr_${Math.random().toString(36).slice(2, 10)}`;
+}
 
 function newClientId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -429,6 +446,13 @@ export interface AnnotationEditorState {
   isDirty: boolean;
   lastSavedAt: number | null;
 
+  /** 시퀀스의 프레임 상태. 단일 클라우드는 `'cloud'` 이고 나머지는 쓰지 않는다. */
+  sampleType: EditorSampleType;
+  currentFrame: number;
+  totalFrames: number;
+  fps: number;
+  isPlaying: boolean;
+
   /**
    * CAD dimensions. They persist to their own table through a separate RPC, so
    * they carry their own dirty flag — but they share this store (and therefore
@@ -455,6 +479,46 @@ export interface AnnotationEditorState {
   setShowComments: (show: boolean) => void;
   setFillMode: (mode: FillMode) => void;
   setColorMode: (mode: ColorMode) => void;
+  /** 샘플을 열 때 꼴과 프레임 수 · 재생 속도를 싣는다. 프레임은 0 으로, 재생은 멈춤으로 돌린다. */
+  setSampleMeta: (meta: {
+    sampleType: EditorSampleType;
+    totalFrames: number;
+    fps: number;
+  }) => void;
+  /** 프레임을 옮긴다(범위 안으로 자른다). 되돌리기 기록에 남지 않는다. */
+  setCurrentFrame: (frame: number) => void;
+  setIsPlaying: (playing: boolean) => void;
+  /**
+   * `annotationId` 의 트랙에 `targetFrame` 키프레임을 더한다. 트랙이 없으면 새 트랙을 만든다. 도형은 그 프레임에
+   * 보이는 모양(보간한 것)이고, 보간할 수 없으면 원본의 도형이다. 이미 그 프레임의 키프레임이 있으면 그 id 다.
+   */
+  addKeyframe: (annotationId: string, targetFrame: number) => string | null;
+  /**
+   * 보간한 가상 객체를 고칠 때, 그 프레임의 키프레임을 `geometry` 로 만든다(이미 있으면 그 자리에서 고친다).
+   * 고치기와 키프레임 만들기가 되돌리기 한 단계다. 트랙에 키프레임이 없으면 null 이다.
+   */
+  materializeKeyframe: (params: {
+    trackId: string;
+    frame: number;
+    geometry: AnnotationGeometry;
+  }) => string | null;
+  /** 여러 가상 객체를 한 번에 키프레임으로 만든다(되돌리기 한 단계, 만든 것이 모두 선택된다). */
+  materializeKeyframes: (
+    params: Array<{trackId: string; frame: number; geometry: AnnotationGeometry}>
+  ) => string[];
+  /** 트랙의 `frame` 키프레임을 지운다. 키프레임이 하나만 남으면 트랙을 푼다. 지웠으면 true 다. */
+  removeKeyframe: (trackId: string, frame: number) => boolean;
+  /** 고른 객체들을 새 트랙 하나로 묶는다. 둘 미만 · 지오메트리가 다름 · 같은 프레임이 둘이면 거절한다. */
+  mergeIntoTrack: (
+    ids: string[]
+  ) => {ok: true; trackId: string} | {ok: false; reason: TrackMergeRefusal};
+  /** 객체 하나를 있는 트랙에 붙인다. 지오메트리가 다르거나 그 프레임에 이미 키프레임이 있으면 거절한다. */
+  assignToTrack: (
+    id: string,
+    trackId: string
+  ) => {ok: true} | {ok: false; reason: TrackAssignRefusal};
+  /** 객체를 트랙에서 뗀다. 키프레임이 하나만 남은 트랙은 푼다(한 프레임짜리 트랙은 뜻이 없다). */
+  detachFromTrack: (ids: string[]) => void;
   copySelection: () => void;
   /**
    * Paste the clipboard. With `at` (world coords, e.g. the right-click
@@ -548,6 +612,11 @@ const INITIAL_STATE = {
   ...DISPLAY_DEFAULTS,
   isDirty: false,
   lastSavedAt: null as number | null,
+  sampleType: 'cloud' as EditorSampleType,
+  currentFrame: 0,
+  totalFrames: 0,
+  fps: DEFAULT_SEQUENCE_FPS,
+  isPlaying: false,
   dimensions: [] as EditorDimension[],
   selectedDimensionId: null as string | null,
   areDimensionsDirty: false,
@@ -681,6 +750,50 @@ function clipboardBounds(items: EditorAnnotation[]): Bounds | null {
   return acc;
 }
 
+/** 새 객체의 프레임. 시퀀스에서만 지금 프레임이고 단일 클라우드는 null 이다. */
+function newObjectFrame(state: {
+  sampleType: EditorSampleType;
+  currentFrame: number;
+}): number | null {
+  return state.sampleType === 'sequence' ? state.currentFrame : null;
+}
+
+/**
+ * 붙여넣기 · 복제로 만든 사본의 프레임 · 트랙. 단일 클라우드는 원본의 값을 그대로 둔다(지금 동작). 시퀀스에서는
+ * 사본이 새 객체이므로 지금 프레임에 놓고 트랙에서 뺀다.
+ */
+function copyFrameFields(
+  src: EditorAnnotation,
+  state: {sampleType: EditorSampleType; currentFrame: number}
+): Pick<EditorAnnotation, 'frameIndex' | 'trackId'> {
+  return state.sampleType === 'sequence'
+    ? {frameIndex: state.currentFrame, trackId: null}
+    : {frameIndex: src.frameIndex, trackId: src.trackId};
+}
+
+/** 트랙의 키프레임(프레임이 있는 것)을 보간 입력으로 만든다. */
+function keyframesOf(annotations: EditorAnnotation[], trackId: string): Keyframe[] {
+  return annotations
+    .filter(a => a.trackId === trackId && typeof a.frameIndex === 'number')
+    .map(a => ({frame: a.frameIndex as number, geometry: a.geometry}));
+}
+
+/** 키프레임이 하나만 남은 트랙을 푼다. */
+function dissolveLoneTracks(
+  annotations: EditorAnnotation[],
+  trackIds: Iterable<string>
+): EditorAnnotation[] {
+  let next = annotations;
+  for (const trackId of trackIds) {
+    const remaining = next.filter(a => a.trackId === trackId);
+    if (remaining.length === 1) {
+      const loneId = remaining[0].id;
+      next = next.map(a => (a.id === loneId ? {...a, trackId: null} : a));
+    }
+  }
+  return next;
+}
+
 /** undo 기록에 남기는 최대 단계 수. */
 const HISTORY_LIMIT = 50;
 
@@ -764,6 +877,201 @@ export const useAnnotationEditor = create<AnnotationEditorState>()(
         set({colorMode: mode});
         persistDisplaySettings(pickDisplay(get()));
       },
+      setSampleMeta: meta =>
+        set({
+          sampleType: meta.sampleType,
+          totalFrames: Math.max(0, Math.floor(meta.totalFrames)),
+          fps: meta.fps > 0 ? meta.fps : DEFAULT_SEQUENCE_FPS,
+          currentFrame: 0,
+          isPlaying: false,
+        }),
+      setCurrentFrame: frame =>
+        set(state => {
+          const next = Math.max(
+            0,
+            Math.min(Math.round(frame), Math.max(0, state.totalFrames - 1))
+          );
+          return next === state.currentFrame ? {} : {currentFrame: next};
+        }),
+      setIsPlaying: playing => set({isPlaying: playing}),
+
+      addKeyframe: (annotationId, targetFrame) => {
+        const state = get();
+        const source = state.annotations.find(a => a.id === annotationId);
+        if (!source) return null;
+        if (source.trackId) {
+          const existing = state.annotations.find(
+            a => a.trackId === source.trackId && a.frameIndex === targetFrame
+          );
+          if (existing) return existing.id;
+        } else if (source.frameIndex === targetFrame) {
+          return null;
+        }
+        const trackId = source.trackId ?? newTrackId();
+        // 그 프레임에 보이는 모양(보간)을 키프레임으로 고정한다. 트랙이 없거나 보간할 수 없으면 원본의 도형이다.
+        const geometry =
+          (source.trackId
+            ? interpolateGeometry(
+                source.geometryType,
+                targetFrame,
+                keyframesOf(state.annotations, source.trackId)
+              )
+            : null) ?? source.geometry;
+        const id = newClientId();
+        const clone: EditorAnnotation = {
+          id,
+          serverId: null,
+          classId: source.classId,
+          geometryType: source.geometryType,
+          geometry,
+          isLocked: source.isLocked,
+          isHidden: source.isHidden,
+          frameIndex: targetFrame,
+          trackId,
+        };
+        const annotations = source.trackId
+          ? state.annotations
+          : state.annotations.map(a => (a.id === annotationId ? {...a, trackId} : a));
+        set({annotations: [...annotations, clone], selectedIds: [id], isDirty: true});
+        return id;
+      },
+
+      materializeKeyframe: ({trackId, frame, geometry}) =>
+        get().materializeKeyframes([{trackId, frame, geometry}])[0] ?? null,
+
+      materializeKeyframes: params => {
+        if (params.length === 0) return [];
+        const next = [...get().annotations];
+        const ids: string[] = [];
+        for (const {trackId, frame, geometry} of params) {
+          // 트랙은 프레임마다 키프레임을 하나만 가진다. 이미 있으면 그 자리에서 고친다.
+          const occupied = next.findIndex(
+            a => a.trackId === trackId && a.frameIndex === frame
+          );
+          if (occupied >= 0) {
+            next[occupied] = {...next[occupied], geometry};
+            ids.push(next[occupied].id);
+            continue;
+          }
+          // 클래스 · 숨김은 그 프레임 바로 앞의 키프레임(없으면 첫 키프레임)을 따른다.
+          const members = next
+            .filter(a => a.trackId === trackId)
+            .sort((a, b) => (a.frameIndex ?? -1) - (b.frameIndex ?? -1));
+          if (members.length === 0) continue;
+          const template =
+            [...members].reverse().find(a => (a.frameIndex ?? -1) <= frame) ??
+            members[0];
+          const id = newClientId();
+          ids.push(id);
+          next.push({
+            id,
+            serverId: null,
+            classId: template.classId,
+            geometryType: template.geometryType,
+            geometry,
+            isLocked: false,
+            isHidden: template.isHidden,
+            frameIndex: frame,
+            trackId,
+          });
+        }
+        if (ids.length === 0) return [];
+        // set 한 번이 되돌리기 한 단계다. 만든 키프레임이 모두 선택된다.
+        set({annotations: next, selectedIds: ids, isDirty: true});
+        return ids;
+      },
+
+      removeKeyframe: (trackId, frame) => {
+        const state = get();
+        const target = state.annotations.find(
+          a => a.trackId === trackId && a.frameIndex === frame
+        );
+        if (!target) return false;
+        const annotations = dissolveLoneTracks(
+          state.annotations.filter(a => a.id !== target.id),
+          [trackId]
+        );
+        set({
+          annotations,
+          selectedIds: state.selectedIds.filter(id => id !== target.id),
+          isDirty: true,
+        });
+        return true;
+      },
+
+      mergeIntoTrack: ids => {
+        const state = get();
+        const items = state.annotations.filter(a => ids.includes(a.id));
+        if (items.length < 2) return {ok: false, reason: 'count'};
+        const type = items[0].geometryType;
+        if (items.some(a => a.geometryType !== type))
+          return {ok: false, reason: 'type'};
+        const seen = new Set<number>();
+        for (const a of items) {
+          if (typeof a.frameIndex !== 'number') continue;
+          if (seen.has(a.frameIndex)) return {ok: false, reason: 'frame'};
+          seen.add(a.frameIndex);
+        }
+        const trackId = newTrackId();
+        const idSet = new Set(ids);
+        // 합치면서 떠난 트랙이 키프레임 하나로 줄면 그 트랙도 푼다.
+        const left = new Set(items.map(a => a.trackId).filter((t): t is string => !!t));
+        set({
+          annotations: dissolveLoneTracks(
+            state.annotations.map(a => (idSet.has(a.id) ? {...a, trackId} : a)),
+            left
+          ),
+          isDirty: true,
+        });
+        return {ok: true, trackId};
+      },
+
+      assignToTrack: (id, trackId) => {
+        const state = get();
+        const target = state.annotations.find(a => a.id === id);
+        const members = state.annotations.filter(
+          a => a.trackId === trackId && a.id !== id
+        );
+        if (!target || members.length === 0) return {ok: false, reason: 'missing'};
+        if (members.some(a => a.geometryType !== target.geometryType)) {
+          return {ok: false, reason: 'type'};
+        }
+        if (
+          typeof target.frameIndex === 'number' &&
+          members.some(a => a.frameIndex === target.frameIndex)
+        ) {
+          return {ok: false, reason: 'frame'};
+        }
+        const left =
+          target.trackId && target.trackId !== trackId ? [target.trackId] : [];
+        set({
+          annotations: dissolveLoneTracks(
+            state.annotations.map(a => (a.id === id ? {...a, trackId} : a)),
+            left
+          ),
+          isDirty: true,
+        });
+        return {ok: true};
+      },
+
+      detachFromTrack: ids => {
+        const state = get();
+        const idSet = new Set(ids);
+        const affected = new Set(
+          state.annotations
+            .filter(a => idSet.has(a.id) && a.trackId)
+            .map(a => a.trackId as string)
+        );
+        if (affected.size === 0) return;
+        set({
+          annotations: dissolveLoneTracks(
+            state.annotations.map(a => (idSet.has(a.id) ? {...a, trackId: null} : a)),
+            affected
+          ),
+          isDirty: true,
+        });
+      },
+
       copySelection: () =>
         set(state => ({
           clipboard: state.annotations.filter(a => state.selectedIds.includes(a.id)),
@@ -797,6 +1105,7 @@ export const useAnnotationEditor = create<AnnotationEditorState>()(
             id,
             serverId: null,
             geometry: offsetGeometry(src.geometryType, src.geometry, dx, dy, dz),
+            ...copyFrameFields(src, current),
           };
         });
         set(state => ({
@@ -827,6 +1136,7 @@ export const useAnnotationEditor = create<AnnotationEditorState>()(
             id,
             serverId: null,
             geometry: offsetGeometry(src.geometryType, src.geometry, dx, dy, dz),
+            ...copyFrameFields(src, current),
           };
         });
         set(state => ({
@@ -839,6 +1149,7 @@ export const useAnnotationEditor = create<AnnotationEditorState>()(
 
       cloneFromPrevious: source => {
         if (source.length === 0) return [];
+        const frameIndex = newObjectFrame(get());
         const newIds: string[] = [];
         const clones: EditorAnnotation[] = source.map(a => {
           const id = newClientId();
@@ -851,7 +1162,7 @@ export const useAnnotationEditor = create<AnnotationEditorState>()(
             geometry: a.geometry,
             isLocked: false,
             isHidden: false,
-            frameIndex: null,
+            frameIndex,
             trackId: null,
           };
         });
@@ -873,7 +1184,7 @@ export const useAnnotationEditor = create<AnnotationEditorState>()(
           geometry: input.geometry,
           isLocked: input.isLocked ?? false,
           isHidden: input.isHidden ?? false,
-          frameIndex: null,
+          frameIndex: newObjectFrame(get()),
           trackId: null,
         };
         // Drawing tools stay armed after placing a shape for rapid placement.

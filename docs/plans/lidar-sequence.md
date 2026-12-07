@@ -213,18 +213,20 @@ Phase 0 에서 채운다. 이후 관문마다 이 값과 비교한다.
 
 ## Phase 3 — 스토어: 프레임 상태와 트랙 동작
 
-- [ ] `src/store/annotation-editor.ts`: `sampleType`(`'cloud' | 'sequence'`) · `currentFrame` · `totalFrames` · `fps` ·
+- [x] `src/store/annotation-editor.ts`: `sampleType`(`'cloud' | 'sequence'`) · `currentFrame` · `totalFrames` · `fps` ·
       `isPlaying` 과 `setSampleMeta` · `setCurrentFrame` · `setIsPlaying` 을 더한다. 처음 값은 `'cloud'` 다
-- [ ] 2D 의 `addKeyframe` · `materializeKeyframe` · `materializeKeyframes` · `mergeIntoTrack` · `assignToTrack` ·
-      `detachFromTrack` 을 옮긴다
-- [ ] 새 객체(그리기 · 붙여넣기 · 복제)의 `frameIndex` 는 `'sequence'` 일 때만 지금 프레임이고 `trackId` 는 `null` 이다
+- [x] 2D 의 `addKeyframe` · `materializeKeyframe` · `materializeKeyframes` · `mergeIntoTrack` · `assignToTrack` ·
+      `detachFromTrack` 을 옮긴다. 더한 것: Shift+N 이 쓸 `removeKeyframe(trackId, frame)`. 합치기 · 붙이기로 떠난
+      트랙이 키프레임 하나가 되면 그 트랙도 푼다
+- [x] 새 객체(그리기 · 붙여넣기 · 복제)의 `frameIndex` 는 `'sequence'` 일 때만 지금 프레임이고 `trackId` 는 `null` 이다
       (복사본은 새 객체다). `'cloud'` 일 때는 지금처럼 그리기는 `null`, 붙여넣기 · 복제는 원본의 값을 복사한다
-- [ ] `resetEditor` 가 프레임 상태를 처음 값으로 돌린다. 되돌리기 기록은 지금처럼 `annotations` 만 담는다
-- [ ] 시험: 2D 의 트랙 · 키프레임 시험을 옮긴다(합치기 거절 사유 `count` · `type` · `frame`, 떼면 하나 남은 트랙이
+- [x] `resetEditor` 가 프레임 상태를 처음 값으로 돌린다. 되돌리기 기록은 지금처럼 어노테이션 · 치수 · 가이드만 담고
+      프레임 상태는 담지 않는다
+- [x] 시험(`src/store/annotation-editor-tracks.test.ts`): 2D 의 트랙 · 키프레임 시험을 옮긴다(합치기 거절 사유 `count` · `type` · `frame`, 떼면 하나 남은 트랙이
       풀린다, 여러 키프레임 승격이 되돌리기 한 단계다)
-- [ ] 시험: `'cloud'` 에서는 Phase 0 의 시험이 그대로 통과한다(파일을 고치지 않는다)
-- [ ] format · lint · build · `./test run`
-- [ ] 체크리스트 갱신, `/git-commit` — `feat(store): Track frames and keyframes`
+- [x] 시험: `'cloud'` 에서는 Phase 0 의 시험이 그대로 통과한다(파일을 고치지 않는다)
+- [x] format · lint · build · `./test run`
+- [x] 체크리스트 갱신, `/git-commit` — `feat(store): Track frames and keyframes`
 
 ## Phase 4 — 캔버스 리팩터: 버퍼 세우기 떼어 내기 (관문, 동작 불변)
 
