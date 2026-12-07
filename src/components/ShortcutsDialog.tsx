@@ -19,6 +19,8 @@ interface ShortcutsDialogProps {
   onOpenChange: (open: boolean) => void;
   /** host 의 선택 묶음. 없는 묶음의 도구 · 단축키 줄은 빠진다. */
   features?: ToolFeatures;
+  /** 시퀀스 샘플이면 "시퀀스" 묶음을 보인다. */
+  sequence?: boolean;
 }
 
 /**
@@ -29,13 +31,14 @@ function ShortcutsDialog({
   open,
   onOpenChange,
   features = ALL_TOOL_FEATURES,
+  sequence = false,
 }: ShortcutsDialogProps) {
   const {t} = useEditorI18n();
   const [query, setQuery] = useState('');
 
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return shortcutGroups(features)
+    return shortcutGroups(features, {sequence})
       .map(group => {
         const rows: HelpRow[] = group.rows
           .map(r => ({label: r.label, badges: r.keys}))
@@ -51,7 +54,7 @@ function ShortcutsDialog({
         return {titleKey: group.titleKey, rows};
       })
       .filter(g => g.rows.length > 0);
-  }, [query, t, features]);
+  }, [query, t, features, sequence]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

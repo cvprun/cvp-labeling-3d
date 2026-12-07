@@ -274,19 +274,24 @@ Phase 0 에서 채운다. 이후 관문마다 이 값과 비교한다.
 
 ## Phase 6 — 시간줄 · 재생 · 단축키
 
-- [ ] `src/components/TimelinePanel.tsx`: 2D 의 것을 옮긴다(시험 · 높이 저장 키 포함). 읽어 둔 프레임 띠와 "점 분할"
-      줄(이 phase 에서는 비어 있다)을 더한다
-- [ ] `src/Editor3D.tsx`: 시퀀스일 때만 장면 아래에 시간줄을 그린다. 재생 루프는 다음 프레임이 캐시에 있을 때만
-      넘어가고 마지막 프레임에서 멈춘다. 샘플이 바뀌면 재생을 끈다
-- [ ] 단축키 Space · ← → · Shift+← → · Home · End 를 시퀀스일 때만 잡는다. 입력 칸에 초점이 있으면 잡지 않는다
-- [ ] `src/constants/tools.ts`: 단축키 창에 "시퀀스" 묶음을 더한다. 인자의 기본값은 지금 목록과 같게 둔다
-- [ ] `src/components/EditorHeader.tsx`: 시퀀스면 프레임 수 · Hz 를 보인다(선택 prop)
-- [ ] 문구를 `src/i18n/locales/ko.json` · `en.json` 에 더한다
-- [ ] 시험: 시간줄(끌어서 이동 · 확대 · 키프레임 누르기), 재생이 끝에서 멈춘다, 읽지 못한 프레임에서 기다린다, 단일
+- [x] `src/components/TimelinePanel.tsx`: 2D 의 것을 옮긴다(시험 · 높이 저장 키 포함). 읽어 둔 프레임 띠와 "점 분할"
+      줄(이 phase 에서는 비어 있다)을 더한다. 지역(`section`)의 이름은 "시간줄" 이다. 높이 저장 키는 2D 와 같은
+      `cvp.annotate.timelineHeight` 다(같은 앱에서 두 편집기가 높이를 나눈다)
+- [x] `src/Editor3D.tsx`: 시퀀스일 때만 장면 아래에 시간줄을 그린다. 재생 루프는 다음 프레임이 캐시에 있을 때만
+      넘어가고 마지막 프레임에서 멈춘다. 샘플이 바뀌면 재생을 끈다(`resetEditor`). 끝에서 재생을 누르면 처음부터
+      돈다. 시간줄을 누르거나 키로 옮기면 재생을 멈춘다. 장면과 시간줄을 세로 묶음 하나로 감쌌다(단일 클라우드도 같은
+      묶음 안에서 장면이 높이를 다 쓴다)
+- [x] 단축키 Space · ← → · Shift+← → · Home · End 를 시퀀스일 때만 잡는다. 입력 칸에 초점이 있으면 잡지 않는다
+- [x] `src/constants/tools.ts`: 단축키 창에 "시퀀스" 묶음을 더한다. 인자의 기본값은 지금 목록과 같게 둔다
+      (`shortcutGroups(features, {sequence})`). 시퀀스에서는 "이전 샘플에서 복제" 줄을 뺀다. N · Shift+N 줄은 그 키를
+      만드는 Phase 8 에서 더한다
+- [x] `src/components/EditorHeader.tsx`: 시퀀스면 프레임 수 · Hz 를 보인다(선택 prop)
+- [x] 문구를 `src/i18n/locales/ko.json` · `en.json` 에 더한다
+- [x] 시험: 시간줄(끌어서 이동 · 확대 · 키프레임 누르기), 재생이 끝에서 멈춘다, 읽지 못한 프레임에서 기다린다, 단일
       샘플에는 시간줄이 없다
-- [ ] 스토리 `TimelinePanel.stories.tsx`
-- [ ] format · lint · build · `./test run`
-- [ ] 체크리스트 갱신, `/git-commit` — `feat(timeline): Add the sequence timeline`
+- [x] 스토리 `TimelinePanel.stories.tsx`
+- [x] format · lint · build · `./test run`
+- [x] 체크리스트 갱신, `/git-commit` — `feat(timeline): Add the sequence timeline`
 
 ## Phase 7 — 데모: zip · 폴더 받기와 host 묶음 (관문)
 

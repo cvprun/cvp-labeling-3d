@@ -54,6 +54,22 @@ describe('annotationTools', () => {
     expect(toolForShortcut('r')).toBeUndefined();
   });
 
+  it('adds the sequence keys and drops cloning from the previous sample only for a sequence', () => {
+    const single = shortcutGroups();
+    const sequence = shortcutGroups(undefined, {sequence: true});
+    const labels = (groups: typeof single) =>
+      groups.flatMap(g => g.rows.map(r => r.label));
+    expect(single.map(g => g.titleKey)).not.toContain(
+      'annotate.shortcuts.cat.sequence'
+    );
+    expect(sequence[1].titleKey).toBe('annotate.shortcuts.cat.sequence');
+    expect(labels(single)).toContain('annotate.help.clonePrev');
+    expect(labels(sequence)).not.toContain('annotate.help.clonePrev');
+    expect(labels(sequence)).toEqual(
+      expect.arrayContaining(['annotate.help.seqPlay', 'annotate.help.seqStep'])
+    );
+  });
+
   it('has no time-series tools or shortcuts', () => {
     const labels = [
       ...shortcutGroups().flatMap(g => g.rows.map(r => r.label)),

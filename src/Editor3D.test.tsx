@@ -411,6 +411,14 @@ describe('Editor3D', () => {
       });
     });
 
+    it('shows no timeline or frame badge', async () => {
+      await renderReady();
+      expect(
+        screen.queryByRole('region', {name: 'annotate.timeline.title'})
+      ).toBeNull();
+      expect(screen.queryByTestId('sequence-badge')).toBeNull();
+    });
+
     it('opens a sample with frames as a single cloud when the host gives no sequence bundle', async () => {
       const sequence = {
         data: {
@@ -483,6 +491,9 @@ describe('Editor3D', () => {
       sequenceFrame?: {key: string; index: number; cloud: {count: number}} | null;
     };
     const frameProps = () => canvas.props as CanvasFrameProps;
+
+    // 세 프레임 모두 미리 읽었는지(재생이 기다리지 않게). 캔버스가 받은 프레임으로 본다.
+    const sequenceFramesReady = () => frameProps().sequenceFrame?.index === 0;
 
     function sequenceHost(over: Partial<Editor3DHost> = {}) {
       const frameContent = vi.fn(() => Promise.resolve(CONTENT));
@@ -578,6 +589,90 @@ describe('Editor3D', () => {
 
       await user.keyboard('{Control>}{Shift>}v{/Shift}{/Control}');
       expect(fetchPrevious).not.toHaveBeenCalled();
+    });
+
+    it('shows the timeline and the frame badge, and moves frames with the keys', async () => {
+      const {host} = sequenceHost();
+      await renderReady(host);
+      expect(
+        screen.getByRole('region', {name: 'annotate.timeline.title'})
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('sequence-badge')).toBeInTheDocument();
+      const frame = () => useAnnotationEditor.getState().currentFrame;
+      const press = (key: string, shiftKey = false) => {
+        let notPrevented = true;
+        act(() => {
+          notPrevented = window.dispatchEvent(
+            new KeyboardEvent('keydown', {
+              key,
+              shiftKey,
+              bubbles: true,
+              cancelable: true,
+            })
+          );
+        });
+        return notPrevented;
+      };
+      expect(press('ArrowRight')).toBe(false);
+      expect(frame()).toBe(1);
+      press('End');
+      expect(frame()).toBe(2);
+      press('ArrowRight');
+      expect(frame()).toBe(2);
+      press('ArrowLeft', true);
+      expect(frame()).toBe(0);
+      press('Home');
+      expect(frame()).toBe(0);
+      expect(screen.getByTestId('timeline-frame')).toHaveTextContent('0 / 2');
+    });
+
+    it('plays to the last frame and stops there', async () => {
+      const fast = {
+        data: {...SEQUENCE, metadata: {...SEQUENCE.metadata, fps: 100}} as Sample,
+        isLoading: false,
+      };
+      const {host} = sequenceHost({useSample: () => fast});
+      await renderReady(host);
+      await waitFor(() => expect(sequenceFramesReady()).toBe(true));
+      act(() => {
+        window.dispatchEvent(
+          new KeyboardEvent('keydown', {key: ' ', bubbles: true, cancelable: true})
+        );
+      });
+      expect(useAnnotationEditor.getState().isPlaying).toBe(true);
+      await waitFor(() => expect(useAnnotationEditor.getState().isPlaying).toBe(false));
+      expect(useAnnotationEditor.getState().currentFrame).toBe(2);
+      // 끝에서 다시 누르면 처음부터 돈다(빠르게 돌아 다시 끝에 닿을 수 있어 지나간 프레임을 기록한다).
+      const visited: number[] = [];
+      const stop = useAnnotationEditor.subscribe(state => visited.push(state.currentFrame));
+      await userEvent.click(screen.getByRole('button', {name: 'annotate.framePlay'}));
+      stop();
+      expect(visited[0]).toBe(0);
+    });
+
+    it('waits on a frame that has not loaded yet', async () => {
+      const fast = {
+        data: {...SEQUENCE, metadata: {...SEQUENCE.metadata, fps: 100}} as Sample,
+        isLoading: false,
+      };
+      const stuck = vi.fn((_d: string, _s: string, index: number) =>
+        index === 2 ? new Promise<Blob>(() => {}) : Promise.resolve(CONTENT)
+      );
+      const {host} = sequenceHost({
+        useSample: () => fast,
+        sequence: {getSampleFrameContent: stuck},
+      });
+      await renderReady(host);
+      await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(0));
+      await userEvent.click(screen.getByRole('button', {name: 'annotate.framePlay'}));
+      await waitFor(() => expect(useAnnotationEditor.getState().currentFrame).toBe(1));
+      await new Promise(resolve => setTimeout(resolve, 80));
+      expect(useAnnotationEditor.getState()).toMatchObject({
+        currentFrame: 1,
+        isPlaying: true,
+      });
+      await userEvent.click(screen.getByRole('button', {name: 'annotate.framePause'}));
+      expect(useAnnotationEditor.getState().isPlaying).toBe(false);
     });
 
     it('drops the sample tab when no sub-tab is left', async () => {

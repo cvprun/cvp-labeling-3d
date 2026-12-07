@@ -56,6 +56,7 @@ import PointCloudCanvas, {
 } from '@/components/PointCloudCanvas';
 import RawDataDialog from '@/components/RawDataDialog';
 import ShortcutsDialog from '@/components/ShortcutsDialog';
+import TimelinePanel from '@/components/TimelinePanel';
 import TagsPanel from '@/components/TagsPanel';
 import TexturePanel from '@/components/TexturePanel';
 import TextureRegistrationPanel from '@/components/TextureRegistrationPanel';
@@ -627,6 +628,44 @@ export default function Editor3D({
       fps: sequenceFps,
     });
   }, [sample?.id, isSequence, sequenceFrameCount, sequenceFps, setSampleMeta]);
+  const isPlaying = useAnnotationEditor(s => s.isPlaying);
+  const setIsPlaying = useAnnotationEditor(s => s.setIsPlaying);
+  const setCurrentFrame = useAnnotationEditor(s => s.setCurrentFrame);
+  // 재생: 다음 프레임을 읽어 둔 뒤에만 넘어가고, 마지막 프레임에서 멈춘다. 읽지 못한 프레임에서는 기다린다.
+  const isFrameReadyRef = useRef(sequenceFrames.isReady);
+  isFrameReadyRef.current = sequenceFrames.isReady;
+  useEffect(() => {
+    if (!isSequence || !isPlaying) return;
+    const timer = window.setInterval(
+      () => {
+        const {currentFrame: frame, totalFrames} = useAnnotationEditor.getState();
+        if (frame >= totalFrames - 1) {
+          setIsPlaying(false);
+          return;
+        }
+        if (isFrameReadyRef.current(frame + 1)) setCurrentFrame(frame + 1);
+      },
+      1000 / Math.max(1, sequenceFps)
+    );
+    return () => window.clearInterval(timer);
+  }, [isSequence, isPlaying, sequenceFps, setIsPlaying, setCurrentFrame]);
+  // 재생 단추 · Space. 끝에서 누르면 처음부터 다시 돈다.
+  const handleTogglePlay = useCallback(() => {
+    const state = useAnnotationEditor.getState();
+    if (state.isPlaying) {
+      state.setIsPlaying(false);
+      return;
+    }
+    if (state.currentFrame >= state.totalFrames - 1) state.setCurrentFrame(0);
+    state.setIsPlaying(true);
+  }, []);
+  const handleSeekFrame = useCallback(
+    (frame: number) => {
+      setIsPlaying(false);
+      setCurrentFrame(frame);
+    },
+    [setIsPlaying, setCurrentFrame]
+  );
   const {data: siblingSamples} = useSiblingSamples(sample?.dataset_id ?? undefined);
   // Classes and tags are scoped to the dataset, not the project.
   const {data: classRows} = useClasses(sample?.dataset_id ?? undefined);
@@ -1893,6 +1932,31 @@ export default function Editor3D({
       ) {
         return;
       }
+      // 시퀀스의 재생 · 프레임 이동. 단일 클라우드에서는 잡지 않는다(preventDefault 도 하지 않는다).
+      if (isSequence && !isMeta && !e.altKey) {
+        const {currentFrame: frame, totalFrames} = useAnnotationEditor.getState();
+        const last = Math.max(0, totalFrames - 1);
+        const seek =
+          e.key === 'ArrowLeft'
+            ? frame - (e.shiftKey ? 10 : 1)
+            : e.key === 'ArrowRight'
+              ? frame + (e.shiftKey ? 10 : 1)
+              : e.key === 'Home'
+                ? 0
+                : e.key === 'End'
+                  ? last
+                  : null;
+        if (seek !== null) {
+          e.preventDefault();
+          handleSeekFrame(Math.max(0, Math.min(last, seek)));
+          return;
+        }
+        if (e.key === ' ' && !e.shiftKey) {
+          e.preventDefault();
+          handleTogglePlay();
+          return;
+        }
+      }
       if (isMeta && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         // Point-cloud segmentation keeps its own paint history in the canvas;
@@ -2149,6 +2213,9 @@ export default function Editor3D({
     setShowGrid,
     showGrid,
     setCuboidTransformMode,
+    isSequence,
+    handleSeekFrame,
+    handleTogglePlay,
   ]);
 
   // Fit, zoom in/out and the status bar's zoom picker move the 3D camera.
@@ -3177,6 +3244,11 @@ export default function Editor3D({
             hasPrevious && !isSequence ? handleCloneFromPrevious : undefined
           }
           extraActions={pcHeaderActions}
+          sequence={
+            sequenceMeta
+              ? {frameCount: sequenceMeta.frameCount, fps: sequenceMeta.fps}
+              : undefined
+          }
         />
         {saveError && (
           <div className="flex items-center justify-between gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1.5 text-xs text-destructive">
@@ -3216,161 +3288,178 @@ export default function Editor3D({
             pointCloudColorOptions={pointCloudColorOptions}
             onPointCloudColorModeChange={setPointCloudColorMode}
           />
-          <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-            <PointCloudCanvas
-              ref={pointCloudCanvasRef}
-              data={pointCloudBuffer ?? undefined}
-              sequenceFrame={sequenceFrames.frame}
-              octreeSource={pointCloudOctreeSource}
-              downloadProgress={
-                isSequence ? sequenceFrames.progress : pointCloudProgress
-              }
-              colorView={pointCloudColorMode}
-              textureBitmap={textureBitmap}
-              textureRegistration={effectiveRegistration}
-              pickWorldMode={uvRegOpen}
-              onPickWorldPoint={handlePickWorldPoint}
-              worldMarkers={uvRegWorldMarkers}
-              onCloudLoaded={handleCloudLoaded}
-              onFrameMounted={isSequence ? handleFrameMounted : undefined}
-              onLodShownPointsChange={setLodShownPoints}
-              fileName={sample.name}
-              annotations={annotations}
-              classes={classes}
-              selectedIds={selectedIds}
-              activeTool={activeTool}
-              activeClassId={activeClassId}
-              transformMode={cuboidTransformMode}
-              rotationAxisLock={rotationAxisLock}
-              upAxis={sceneUpAxis}
-              showGrid={showGrid}
-              gridOpacity={gridOpacity}
-              gridHeight={gridHeight}
-              showOrthoViews={showOrthoViews}
-              continuousRotation={continuousRotation}
-              orbitPivotMode={orbitPivotMode}
-              zoomLimits={zoomLimits}
-              onZoomChange={setPcZoomPct}
-              segVisibilityMode={segVisibilityMode}
-              hiddenSegClassIds={hiddenSegClassIds}
-              segSelectionScope={segSelectionScope}
-              sliceRange={sliceRange}
-              dimensions={showDimensions ? storeDimensions : EMPTY_DIMENSIONS}
-              dimensionStyle={dimensionRenderStyle}
-              guides={showGuides ? storeGuides : EMPTY_GUIDES}
-              guideStyle={guideRenderStyle}
-              guideKind={guideKind}
-              guideAxis={guideAxis}
-              selectedGuideId={selectedGuideId}
-              hoveredGuideId={hoveredGuideId}
-              onAddGuide={handleAddGuide}
-              onSelectGuide={selectGuide}
-              onHoverGuide={setHoveredGuideId}
-              onDeleteGuide={removeGuide}
-              snapSettings={dimensionSnap}
-              snapMarkerStyle={snapMarkerStyle}
-              showCuboidAutoDimensions={showCuboidAutoDimensions}
-              dimensionKind={dimensionKind}
-              onDimensionPlacementChange={handleDimensionPlacementChange}
-              onSnapChange={handleSnapChange}
-              selectedDimensionId={selectedDimensionId}
-              hoveredDimensionId={hoveredDimensionId}
-              onAddDimension={handleAddDimension}
-              onUpdateDimension={handleUpdateDimension}
-              onSelectDimension={selectDimension}
-              onHoverDimension={setHoveredDimensionId}
-              onDeleteDimension={removeDimension}
-              onSegStats={setSegStats}
-              activeSegInstance={activeSegInstance}
-              highlightSegInstances={highlightSegInstances}
-              objectOpacity={objectOpacity}
-              showLabels={showLabels}
-              labelTextMode={labelTextMode}
-              fillMode={fillMode}
-              colorMode={colorMode}
-              segmentation={segmentationItems}
-              onSegmentationChange={markDirty}
-              onSelect={handleSelectFromStage}
-              onContextMenu={handleCanvasContextMenu}
-              onAddCuboid={handleAddCuboid}
-              onUpdateCuboid={handleUpdateCuboid}
-              onUpdateVector3D={handleUpdateVector3D}
-              onAddPoint3D={handleAddPoint3D}
-              onAddPolyline3D={handleAddPolyline3D}
-              onAddPolygon3D={handleAddPolygon3D}
-              onAddKeypoints3D={handleAddKeypoints3D}
-              issues={features.issues && showComments ? issues : []}
-              selectedIssueId={selectedIssueId}
-              commentDraft={commentDraft}
-              isSubmittingComment={createIssueMutation.isPending}
-              onPlaceComment={handlePlaceCommentDraft}
-              onSelectIssue={handleSelectIssue}
-              onSubmitCommentDraft={handleSubmitCommentDraft}
-              onCancelCommentDraft={handleCancelCommentDraft}
-              topLeftOverlay={pcTopLeftOverlay}
-              topRightOverlay={pcTopRightOverlay}
-              bottomLeftOverlay={
-                <ToolHintsOverlay
-                  activeTool={activeTool}
-                  segScope={segSelectionScope}
-                  onSegScopeChange={setSegSelectionScope}
-                  variant={toolVariant}
-                  placementStatus={dimensionPlacementStatus}
-                  helpOverride={toolHelpOverride}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+              <PointCloudCanvas
+                ref={pointCloudCanvasRef}
+                data={pointCloudBuffer ?? undefined}
+                sequenceFrame={sequenceFrames.frame}
+                octreeSource={pointCloudOctreeSource}
+                downloadProgress={
+                  isSequence ? sequenceFrames.progress : pointCloudProgress
+                }
+                colorView={pointCloudColorMode}
+                textureBitmap={textureBitmap}
+                textureRegistration={effectiveRegistration}
+                pickWorldMode={uvRegOpen}
+                onPickWorldPoint={handlePickWorldPoint}
+                worldMarkers={uvRegWorldMarkers}
+                onCloudLoaded={handleCloudLoaded}
+                onFrameMounted={isSequence ? handleFrameMounted : undefined}
+                onLodShownPointsChange={setLodShownPoints}
+                fileName={sample.name}
+                annotations={annotations}
+                classes={classes}
+                selectedIds={selectedIds}
+                activeTool={activeTool}
+                activeClassId={activeClassId}
+                transformMode={cuboidTransformMode}
+                rotationAxisLock={rotationAxisLock}
+                upAxis={sceneUpAxis}
+                showGrid={showGrid}
+                gridOpacity={gridOpacity}
+                gridHeight={gridHeight}
+                showOrthoViews={showOrthoViews}
+                continuousRotation={continuousRotation}
+                orbitPivotMode={orbitPivotMode}
+                zoomLimits={zoomLimits}
+                onZoomChange={setPcZoomPct}
+                segVisibilityMode={segVisibilityMode}
+                hiddenSegClassIds={hiddenSegClassIds}
+                segSelectionScope={segSelectionScope}
+                sliceRange={sliceRange}
+                dimensions={showDimensions ? storeDimensions : EMPTY_DIMENSIONS}
+                dimensionStyle={dimensionRenderStyle}
+                guides={showGuides ? storeGuides : EMPTY_GUIDES}
+                guideStyle={guideRenderStyle}
+                guideKind={guideKind}
+                guideAxis={guideAxis}
+                selectedGuideId={selectedGuideId}
+                hoveredGuideId={hoveredGuideId}
+                onAddGuide={handleAddGuide}
+                onSelectGuide={selectGuide}
+                onHoverGuide={setHoveredGuideId}
+                onDeleteGuide={removeGuide}
+                snapSettings={dimensionSnap}
+                snapMarkerStyle={snapMarkerStyle}
+                showCuboidAutoDimensions={showCuboidAutoDimensions}
+                dimensionKind={dimensionKind}
+                onDimensionPlacementChange={handleDimensionPlacementChange}
+                onSnapChange={handleSnapChange}
+                selectedDimensionId={selectedDimensionId}
+                hoveredDimensionId={hoveredDimensionId}
+                onAddDimension={handleAddDimension}
+                onUpdateDimension={handleUpdateDimension}
+                onSelectDimension={selectDimension}
+                onHoverDimension={setHoveredDimensionId}
+                onDeleteDimension={removeDimension}
+                onSegStats={setSegStats}
+                activeSegInstance={activeSegInstance}
+                highlightSegInstances={highlightSegInstances}
+                objectOpacity={objectOpacity}
+                showLabels={showLabels}
+                labelTextMode={labelTextMode}
+                fillMode={fillMode}
+                colorMode={colorMode}
+                segmentation={segmentationItems}
+                onSegmentationChange={markDirty}
+                onSelect={handleSelectFromStage}
+                onContextMenu={handleCanvasContextMenu}
+                onAddCuboid={handleAddCuboid}
+                onUpdateCuboid={handleUpdateCuboid}
+                onUpdateVector3D={handleUpdateVector3D}
+                onAddPoint3D={handleAddPoint3D}
+                onAddPolyline3D={handleAddPolyline3D}
+                onAddPolygon3D={handleAddPolygon3D}
+                onAddKeypoints3D={handleAddKeypoints3D}
+                issues={features.issues && showComments ? issues : []}
+                selectedIssueId={selectedIssueId}
+                commentDraft={commentDraft}
+                isSubmittingComment={createIssueMutation.isPending}
+                onPlaceComment={handlePlaceCommentDraft}
+                onSelectIssue={handleSelectIssue}
+                onSubmitCommentDraft={handleSubmitCommentDraft}
+                onCancelCommentDraft={handleCancelCommentDraft}
+                topLeftOverlay={pcTopLeftOverlay}
+                topRightOverlay={pcTopRightOverlay}
+                bottomLeftOverlay={
+                  <ToolHintsOverlay
+                    activeTool={activeTool}
+                    segScope={segSelectionScope}
+                    onSegScopeChange={setSegSelectionScope}
+                    variant={toolVariant}
+                    placementStatus={dimensionPlacementStatus}
+                    helpOverride={toolHelpOverride}
+                  />
+                }
+              />
+              {mediaError || (isSequence && sequenceFrames.status === 'error') ? (
+                <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40">
+                  <div className="flex flex-col items-center gap-3">
+                    <AlertCircle className="h-8 w-8 text-white" />
+                    <p className="text-sm text-white/80">
+                      {isSequence
+                        ? t('annotate.sequence.frameError', {frame: currentFrame + 1})
+                        : t('annotate.mediaError')}
+                    </p>
+                    <button
+                      type="button"
+                      className="rounded bg-white/10 px-3 py-1 text-sm text-white hover:bg-white/20"
+                      onClick={() =>
+                        isSequence
+                          ? sequenceFrames.retry()
+                          : setMediaReloadKey(k => k + 1)
+                      }
+                    >
+                      {t('annotate.mediaRetry')}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              {sequenceInvalid ? (
+                <div
+                  role="alert"
+                  className="absolute inset-0 z-20 flex items-center justify-center bg-black/60"
+                >
+                  <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+                    <AlertCircle className="h-8 w-8 text-white" />
+                    <p className="text-sm text-white/80">
+                      {t('annotate.sequence.invalid')}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+              {uvRegOpen && textureUrl && textureBitmap && (
+                <TextureRegistrationPanel
+                  textureUrl={textureUrl}
+                  imageWidth={textureBitmap.width}
+                  imageHeight={textureBitmap.height}
+                  points={uvRegPoints}
+                  pendingWorld={uvRegPendingWorld}
+                  pendingPx={uvRegPendingPx}
+                  reprojError={uvRegError}
+                  onPickPixel={handlePickPixel}
+                  onRemovePoint={handleRemoveUvRegPoint}
+                  onReset={handleResetUvReg}
+                  onSave={() => void handleSaveUvReg()}
+                  onCancel={handleCloseUvReg}
+                  saving={uvRegSaving}
                 />
-              }
-            />
-            {mediaError || (isSequence && sequenceFrames.status === 'error') ? (
-              <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40">
-                <div className="flex flex-col items-center gap-3">
-                  <AlertCircle className="h-8 w-8 text-white" />
-                  <p className="text-sm text-white/80">
-                    {isSequence
-                      ? t('annotate.sequence.frameError', {frame: currentFrame + 1})
-                      : t('annotate.mediaError')}
-                  </p>
-                  <button
-                    type="button"
-                    className="rounded bg-white/10 px-3 py-1 text-sm text-white hover:bg-white/20"
-                    onClick={() =>
-                      isSequence
-                        ? sequenceFrames.retry()
-                        : setMediaReloadKey(k => k + 1)
-                    }
-                  >
-                    {t('annotate.mediaRetry')}
-                  </button>
-                </div>
-              </div>
-            ) : null}
-            {sequenceInvalid ? (
-              <div
-                role="alert"
-                className="absolute inset-0 z-20 flex items-center justify-center bg-black/60"
-              >
-                <div className="flex max-w-sm flex-col items-center gap-3 text-center">
-                  <AlertCircle className="h-8 w-8 text-white" />
-                  <p className="text-sm text-white/80">
-                    {t('annotate.sequence.invalid')}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-            {uvRegOpen && textureUrl && textureBitmap && (
-              <TextureRegistrationPanel
-                textureUrl={textureUrl}
-                imageWidth={textureBitmap.width}
-                imageHeight={textureBitmap.height}
-                points={uvRegPoints}
-                pendingWorld={uvRegPendingWorld}
-                pendingPx={uvRegPendingPx}
-                reprojError={uvRegError}
-                onPickPixel={handlePickPixel}
-                onRemovePoint={handleRemoveUvRegPoint}
-                onReset={handleResetUvReg}
-                onSave={() => void handleSaveUvReg()}
-                onCancel={handleCloseUvReg}
-                saving={uvRegSaving}
+              )}
+            </div>
+            {isSequence && (
+              <TimelinePanel
+                annotations={annotations}
+                classes={classes}
+                totalFrames={sequenceFrameCount}
+                currentFrame={currentFrame}
+                fps={sequenceFps}
+                isPlaying={isPlaying}
+                selectedIds={selectedIds}
+                readyFrames={sequenceFrames.readyFrames}
+                onSeek={handleSeekFrame}
+                onTogglePlay={handleTogglePlay}
+                onSelectObject={selectAnnotation}
               />
             )}
           </div>
@@ -3899,6 +3988,7 @@ export default function Editor3D({
           open={shortcutsOpen}
           onOpenChange={setShortcutsOpen}
           features={toolFeatures}
+          sequence={isSequence}
         />
         <RawDataDialog
           open={rawDataOpen}

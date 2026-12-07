@@ -330,6 +330,8 @@ export interface ShortcutRow {
   keys: readonly HelpBadge[];
   /** 이 묶음이 있을 때만 보인다. */
   feature?: keyof ToolFeatures;
+  /** 시퀀스 샘플에서는 감춘다(그 동작을 쓰지 않는다). */
+  singleCloudOnly?: boolean;
 }
 
 export interface ShortcutGroup {
@@ -375,7 +377,11 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       {label: 'annotate.help.duplicate', keys: ['key:Ctrl', 'key:D']},
       {label: 'annotate.help.copy', keys: ['key:Ctrl', 'key:C']},
       {label: 'annotate.help.paste', keys: ['key:Ctrl', 'key:V']},
-      {label: 'annotate.help.clonePrev', keys: ['key:Ctrl', 'key:Shift', 'key:V']},
+      {
+        label: 'annotate.help.clonePrev',
+        keys: ['key:Ctrl', 'key:Shift', 'key:V'],
+        singleCloudOnly: true,
+      },
       {label: 'annotate.help.delete', keys: ['key:Del']},
       {label: 'annotate.undo', keys: ['key:Ctrl', 'key:Z']},
       {label: 'annotate.redo', keys: ['key:Ctrl', 'key:Shift', 'key:Z']},
@@ -417,13 +423,32 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
   },
 ] as const;
 
-/** The dialog groups, tools first. */
+/** 시퀀스 샘플에서만 잡는 키(docs/plans/lidar-sequence.md). 편집기의 키 처리기와 맞춘다. */
+export const SEQUENCE_SHORTCUT_GROUP: ShortcutGroup = {
+  titleKey: 'annotate.shortcuts.cat.sequence',
+  rows: [
+    {label: 'annotate.help.seqPlay', keys: ['key:Space']},
+    {label: 'annotate.help.seqStep', keys: ['key:←', 'key:→']},
+    {label: 'annotate.help.seqStep10', keys: ['key:Shift', 'key:←', 'key:→']},
+    {label: 'annotate.help.seqEnds', keys: ['key:Home', 'key:End']},
+  ],
+};
+
+/** The dialog groups, tools first. 시퀀스면 "시퀀스" 묶음을 더하고 단일 클라우드 전용 줄을 뺀다. */
 export function shortcutGroups(
-  features: ToolFeatures = ALL_TOOL_FEATURES
+  features: ToolFeatures = ALL_TOOL_FEATURES,
+  options: {sequence?: boolean} = {}
 ): ShortcutGroup[] {
+  const sequence = options.sequence ?? false;
   const groups = SHORTCUT_GROUPS.map(group => ({
     ...group,
-    rows: group.rows.filter(row => row.feature === undefined || features[row.feature]),
+    rows: group.rows.filter(
+      row =>
+        (row.feature === undefined || features[row.feature]) &&
+        !(sequence && row.singleCloudOnly)
+    ),
   }));
-  return [toolShortcutGroup(features), ...groups];
+  return sequence
+    ? [toolShortcutGroup(features), SEQUENCE_SHORTCUT_GROUP, ...groups]
+    : [toolShortcutGroup(features), ...groups];
 }

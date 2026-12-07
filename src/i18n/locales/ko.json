@@ -253,6 +253,12 @@
       "zoomRangeHint": "화면 맞춤을 100% 로 볼 때, 가장 멀리 물러나는 한계와 가장 가까이 들어가는 한계입니다. 값을 적고 Enter 를 누르면 적용됩니다."
     },
     "fitToScreen": "화면에 맞추기",
+    "frameFirst": "첫 프레임",
+    "frameLast": "마지막 프레임",
+    "frameNext": "다음 프레임",
+    "framePause": "일시정지",
+    "framePlay": "재생",
+    "framePrev": "이전 프레임",
     "gizmo": {
       "axisNegative": "-{{axis}} 축에서 보기",
       "axisPositive": "+{{axis}} 축에서 보기",
@@ -336,6 +342,10 @@
       "selectClass": "클래스 핫키로 선택",
       "selectDimension": "배치한 치수 선택",
       "selectObject": "객체 선택",
+      "seqEnds": "첫 / 마지막 프레임",
+      "seqPlay": "재생 / 일시정지",
+      "seqStep": "이전 / 다음 프레임",
+      "seqStep10": "10 프레임 뒤로 / 앞으로",
       "setDimensionOffset": "드래그해 치수선 간격 조절",
       "snapCuboid": "박스를 지면에 스냅",
       "toggleComments": "코멘트 토글",
@@ -538,6 +548,7 @@
       "labeledOnly": "라벨된 점"
     },
     "sequence": {
+      "badge": "{{count}} 프레임 · {{fps}} Hz",
       "frameError": "{{frame}}번 프레임을 불러오지 못했습니다.",
       "invalid": "시퀀스 정보가 맞지 않아 열 수 없습니다. 프레임 수와 프레임 목록(metadata.frames)을 확인하세요."
     },
@@ -548,6 +559,7 @@
         "navigation": "탐색",
         "pointCloud": "3D (포인트 클라우드)",
         "selection": "선택",
+        "sequence": "시퀀스",
         "tools": "도구",
         "view": "보기"
       },
@@ -625,6 +637,16 @@
       "title": "텍스처",
       "viewHint": "클릭하면 점을 텍스처 색상으로 표시합니다.",
       "wrongType": "이미지 파일(png/jpg/webp/bmp)만 가능합니다."
+    },
+    "timeline": {
+      "fps": "{{fps}} Hz",
+      "frameLabel": "프레임",
+      "noObjects": "이 시퀀스에 트랙이 없습니다. 도구를 골라 프레임에 그리세요.",
+      "resize": "시간줄 높이 조절",
+      "seekToObject": "객체가 있는 프레임으로 이동",
+      "segmentation": "점 분할",
+      "title": "시간줄",
+      "zoomReset": "확대 초기화 (마우스 휠: 확대/축소, Shift+휠: 좌우 이동)"
     },
     "title": "라벨링 편집기",
     "tools": {

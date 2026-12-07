@@ -253,6 +253,12 @@
       "zoomRangeHint": "With fit-to-screen as 100%, how far out and how close in the zoom can go. Type a value and press Enter to apply it."
     },
     "fitToScreen": "Fit to screen",
+    "frameFirst": "First frame",
+    "frameLast": "Last frame",
+    "frameNext": "Next frame",
+    "framePause": "Pause",
+    "framePlay": "Play",
+    "framePrev": "Previous frame",
     "gizmo": {
       "axisNegative": "View from -{{axis}}",
       "axisPositive": "View from +{{axis}}",
@@ -336,6 +342,10 @@
       "selectClass": "Select class by hotkey",
       "selectDimension": "Select a placed dimension",
       "selectObject": "Select object",
+      "seqEnds": "First / last frame",
+      "seqPlay": "Play / pause",
+      "seqStep": "Previous / next frame",
+      "seqStep10": "10 frames back / forward",
       "setDimensionOffset": "Drag to set the dimension line offset",
       "snapCuboid": "Snap box to ground",
       "toggleComments": "Toggle comments",
@@ -538,6 +548,7 @@
       "labeledOnly": "Labeled"
     },
     "sequence": {
+      "badge": "{{count}} frames · {{fps}} Hz",
       "frameError": "Could not load frame {{frame}}.",
       "invalid": "This sequence cannot open: its frame count and frame list (metadata.frames) do not match."
     },
@@ -548,6 +559,7 @@
         "navigation": "Navigation",
         "pointCloud": "3D (point cloud)",
         "selection": "Selection",
+        "sequence": "Sequence",
         "tools": "Tools",
         "view": "View"
       },
@@ -625,6 +637,16 @@
       "title": "Texture",
       "viewHint": "Click to color points from the texture",
       "wrongType": "Only image files (png/jpg/webp/bmp) are allowed"
+    },
+    "timeline": {
+      "fps": "{{fps}} Hz",
+      "frameLabel": "Frame",
+      "noObjects": "This sequence has no tracks yet. Pick a tool and draw on a frame.",
+      "resize": "Resize the timeline",
+      "seekToObject": "Go to the frame with this object",
+      "segmentation": "Point labels",
+      "title": "Timeline",
+      "zoomReset": "Reset zoom (wheel: zoom, Shift+wheel: pan)"
     },
     "title": "Annotation Editor",
     "tools": {

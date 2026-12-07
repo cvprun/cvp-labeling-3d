@@ -63,6 +63,8 @@ interface EditorHeaderProps {
   onToggleGrid?: () => void;
   /** Sample-type-specific action buttons, rendered before the display menu. */
   extraActions?: ReactNode;
+  /** 시퀀스 샘플이면 프레임 수와 재생 속도. 샘플 이동 묶음 옆에 보인다. */
+  sequence?: {frameCount: number; fps: number};
 }
 
 function EditorHeader({
@@ -95,6 +97,7 @@ function EditorHeader({
   onNext,
   onToggleGrid,
   extraActions,
+  sequence,
 }: EditorHeaderProps) {
   const {t} = useEditorI18n();
 
@@ -182,6 +185,17 @@ function EditorHeader({
             </Button>
           </Hint>
         </ButtonGroup>
+        {sequence && (
+          <span
+            data-testid="sequence-badge"
+            className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground"
+          >
+            {t('annotate.sequence.badge', {
+              count: sequence.frameCount,
+              fps: sequence.fps,
+            })}
+          </span>
+        )}
 
         <div className="flex-1" />
 
