@@ -193,21 +193,23 @@ Phase 0 에서 채운다. 이후 관문마다 이 값과 비교한다.
 
 편집기에 잇지 않는다. 새 파일만 더하므로 기존 동작에 닿지 않는다.
 
-- [ ] `src/lib/rotation.ts`: XYZ 오일러와 쿼터니언 바꾸기, 구면 보간. three 를 가져오지 않는다(`point-cloud-cuboid.ts`
-      와 같은 까닭)
-- [ ] `src/lib/interpolation.ts`: 2D 의 `locate` 를 옮기고 `interpolateCuboid`(위치 · 치수는 선형, 회전은 구면) ·
+- [x] `src/lib/rotation.ts`: XYZ 오일러와 쿼터니언 바꾸기, 구면 보간. three 를 가져오지 않는다(`point-cloud-cuboid.ts`
+      와 같은 까닭). 더한 것: 두 키프레임이 한 축만 돌면(요) 그 각을 짧은 쪽으로 직접 잇는다. 쿼터니언을 오일러로
+      되돌리면 90° 를 넘는 요가 `[π, π-요, π]` 꼴이 되어 속성 칸이 엉뚱해 보이기 때문이다
+- [x] `src/lib/interpolation.ts`: 2D 의 `locate` 를 옮기고 `interpolateCuboid`(위치 · 치수는 선형, 회전은 구면) ·
       `interpolatePoint3D` · `interpolatePolyline3D` · `interpolatePolygon3D` · `interpolateKeypoints3D` ·
       `interpolateGeometry` 를 쓴다. 꼭짓점 수가 다르면 `null`(호출한 쪽이 앞 키프레임을 유지한다)
-- [ ] `src/lib/sequence-frames.ts`: `annotationsAtFrame(annotations, frame)`(그 프레임의 행 + 보간한 가상 객체
-      `virt_<trackId>_<frame>` + 프레임 없는 행), `parseVirtualId`, `trackKeyframes`
-- [ ] 시험 `rotation.test.ts`: three 의 `Euler` · `Quaternion` 결과와 같다, 요가 ±π 를 넘을 때 짧은 쪽으로 돈다,
+- [x] `src/lib/sequence-frames.ts`: `annotationsAtFrame(annotations, frame)`(그 프레임의 행 + 보간한 가상 객체
+      `virt_<trackId>_<frame>` + 프레임 없는 행, 스토어의 순서를 지킨다), `parseVirtualId`, `trackKeyframes`, 패널이 쓸
+      `trackFrameState`
+- [x] 시험 `rotation.test.ts`: three 의 `Euler` · `Quaternion` 결과와 같다, 요가 ±π 를 넘을 때 짧은 쪽으로 돈다,
       피치가 ±90° 일 때 값이 유한하다
-- [ ] 시험 `interpolation.test.ts`: 2D 의 시험을 3D 꼴로 옮긴다(정확히 키프레임 · 사이 · 범위 밖 · 키프레임 하나 ·
+- [x] 시험 `interpolation.test.ts`: 2D 의 시험을 3D 꼴로 옮긴다(정확히 키프레임 · 사이 · 범위 밖 · 키프레임 하나 ·
       정렬 안 된 입력 · 구조가 다른 키프레임)
-- [ ] 시험 `sequence-frames.test.ts`: 구간 밖에서는 객체가 없다, 보간할 수 없으면 앞 키프레임을 유지한다, 잠금 ·
+- [x] 시험 `sequence-frames.test.ts`: 구간 밖에서는 객체가 없다, 보간할 수 없으면 앞 키프레임을 유지한다, 잠금 ·
       숨김이 가상 객체에 이어진다
-- [ ] format · lint · build · `./test run`
-- [ ] 체크리스트 갱신, `/git-commit` — `feat(lib): Interpolate 3D shapes across frames`
+- [x] format · lint · build · `./test run`
+- [x] 체크리스트 갱신, `/git-commit` — `feat(lib): Interpolate 3D shapes across frames`
 
 ## Phase 3 — 스토어: 프레임 상태와 트랙 동작
 
