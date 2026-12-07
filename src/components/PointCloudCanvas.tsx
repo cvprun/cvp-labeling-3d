@@ -101,6 +101,7 @@ import {
   computeVisibilityMask,
   type SegVisibilityMode,
 } from '@/lib/point-cloud-visibility';
+import type {ParsedPointCloud} from '@/lib/point-cloud-parse';
 import {parsePointCloudOffThread} from '@/lib/point-cloud-worker-proxy';
 import {
   clampMarkerWorldSize,
@@ -601,8 +602,22 @@ export interface PointCloudCanvasHandle {
   captureSnapshot: (maxSize?: number) => Promise<Blob | null>;
 }
 
+/** 시퀀스의 한 프레임. 편집기가 프레임 캐시에서 꺼내 준다. */
+export interface SequenceFrameInput {
+  /** 시퀀스를 가리는 값(샘플 id). 바뀌면 첫 프레임처럼 카메라를 맞춘다. */
+  key: string;
+  index: number;
+  cloud: ParsedPointCloud;
+}
+
 interface PointCloudCanvasProps {
   data?: ArrayBuffer;
+  /**
+   * 시퀀스의 지금 프레임. 주면 `data` · `octreeSource` 경로는 돌지 않는다. 바뀌면 새 점 객체를 세운 뒤 같은 틱에
+   * 옛 것과 바꾼다(빈 화면 · 불러오는 중 덮개 없음). 카메라 · 그리드 · 선택은 그대로 두고, 시퀀스의 첫 프레임에서만
+   * 카메라를 맞춘다.
+   */
+  sequenceFrame?: SequenceFrameInput | null;
   /**
    * Streaming-LOD source: the sample's CVPO octree derivative, served with
    * Range support. When set (and `data` is not), the canvas renders
@@ -684,6 +699,8 @@ interface PointCloudCanvasProps {
   worldMarkers?: WorldMarker[];
   /** Fired when a cloud finishes building (point count, available fields). */
   onCloudLoaded?: (info: PointCloudInfo) => void;
+  /** 시퀀스의 프레임을 세울 때마다 부른다. `onCloudLoaded` 는 시퀀스의 첫 프레임에서만 부른다. */
+  onFrameMounted?: (index: number, info: PointCloudInfo) => void;
   /**
    * Points the streaming-LOD path draws right now (its selected, loaded
    * nodes); null whenever the cloud is not on that path.
@@ -1245,6 +1262,7 @@ function clearGroup(group: import('three').Group): void {
 function PointCloudCanvasInner(
   {
     data,
+    sequenceFrame = null,
     octreeSource = null,
     downloadProgress,
     fileName,
@@ -1274,6 +1292,7 @@ function PointCloudCanvasInner(
     onPickWorldPoint,
     worldMarkers = [],
     onCloudLoaded,
+    onFrameMounted,
     onLodShownPointsChange,
     segVisibilityMode = 'all',
     hiddenSegClassIds,
@@ -2052,6 +2071,7 @@ function PointCloudCanvasInner(
   const hiddenSegClassIdsRef = useRef(hiddenSegClassIds);
   const segScopeRef = useRef(segSelectionScope);
   const onCloudLoadedRef = useRef(onCloudLoaded);
+  const onFrameMountedRef = useRef(onFrameMounted);
   const annotationsRef = useRef(annotations);
   const selectedIdsRef = useRef(selectedIds);
   const onUpdateCuboidRef = useRef(onUpdateCuboid);
@@ -2075,6 +2095,7 @@ function PointCloudCanvasInner(
   onUpdateCuboidRef.current = onUpdateCuboid;
   onUpdateVector3DRef.current = onUpdateVector3D;
   onCloudLoadedRef.current = onCloudLoaded;
+  onFrameMountedRef.current = onFrameMounted;
   segScopeRef.current = segSelectionScope;
   segModeRef.current = segMode;
   segViewRef.current = colorView;
@@ -4467,6 +4488,8 @@ function PointCloudCanvasInner(
       instanceIds: Int32Array | null;
       uv: Float32Array | null;
       fit: boolean;
+      /** 시퀀스의 프레임 번호. 있으면 `onFrameMounted` 를 부른다. */
+      frameIndex?: number;
     }
   ) => {
     const geometry = cloud.geometry;
@@ -4583,7 +4606,8 @@ function PointCloudCanvasInner(
           max: {x: bbox.max.x, y: bbox.max.y, z: bbox.max.z},
         }
       : null;
-    rebuildGridRef.current();
+    // 시퀀스는 프레임마다 경계가 조금씩 달라 그리드가 흔들린다. 첫 프레임에서만 세운다.
+    if (cloud.fit) rebuildGridRef.current();
 
     if (cloud.fit) {
       fitMainCamera(
@@ -4617,14 +4641,17 @@ function PointCloudCanvasInner(
         ? cloud.instanceIds
         : null;
 
-    onCloudLoadedRef.current?.({
+    const info: PointCloudInfo = {
       pointCount: count,
       hasColors: cloud.hasColors,
       hasIntensity: !!intensityRef.current,
       hasClassification: !!classificationRef.current,
       hasUv: !!uvRef.current,
       boundingRadius: radius,
-    });
+    };
+    if (cloud.fit) onCloudLoadedRef.current?.(info);
+    if (cloud.frameIndex !== undefined)
+      onFrameMountedRef.current?.(cloud.frameIndex, info);
 
     // Generate registration UVs for a UV-less cloud once positions exist.
     applyRegistrationUvRef.current();
@@ -4633,9 +4660,12 @@ function PointCloudCanvasInner(
   installCloudRef.current = installCloud;
 
   // Load PCD/PLY into the scene whenever data/fileName change.
+  const hasSequenceFrame = sequenceFrame !== null;
   useEffect(() => {
     if (!isReady) return;
     if (!data || !fileName) {
+      // 시퀀스는 아래 effect 가 프레임을 세운다.
+      if (hasSequenceFrame) return;
       // Switched to streaming LOD (or cleared): drop the loaded cloud so it
       // doesn't keep rendering behind the octree nodes.
       if (pointsRef.current && ctxRef.current) {
@@ -4751,7 +4781,52 @@ function PointCloudCanvasInner(
     return () => {
       cancelled = true;
     };
-  }, [isReady, data, fileName, pointSize, disposePicking, errorText]);
+  }, [isReady, data, fileName, pointSize, disposePicking, errorText, hasSequenceFrame]);
+
+  // 시퀀스의 프레임 바꾸기. 새 점 객체를 세우기 직전에 옛 것을 내린다(같은 틱이라 빈 화면이 그려지지 않는다).
+  const sequenceFittedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isReady || !sequenceFrame) return;
+    let cancelled = false;
+    (async () => {
+      const THREE = await import('three');
+      if (cancelled || !ctxRef.current) return;
+      const ctx = ctxRef.current;
+      const {cloud, index, key} = sequenceFrame;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(cloud.positions, 3));
+      if (cloud.colors) {
+        geometry.setAttribute('color', new THREE.BufferAttribute(cloud.colors, 3));
+      }
+      if (pointsRef.current) {
+        disposePicking();
+        pointsRef.current.geometry.dispose();
+        const mat = pointsRef.current.material;
+        if (Array.isArray(mat)) mat.forEach(m => m.dispose());
+        else mat.dispose();
+        ctx.scene.remove(pointsRef.current);
+        pointsRef.current = null;
+      }
+      const fit = sequenceFittedKeyRef.current !== key;
+      sequenceFittedKeyRef.current = key;
+      setError(null);
+      installCloudRef.current(THREE, ctx, {
+        geometry,
+        hasColors: !!cloud.colors,
+        intensity: cloud.intensity ?? null,
+        classification: cloud.classification ?? null,
+        instanceIds: cloud.instanceIds ?? null,
+        uv: cloud.uv ?? null,
+        fit,
+        frameIndex: index,
+      });
+    })().catch((e: Error) => {
+      if (!cancelled) setError(e.message);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isReady, sequenceFrame, pointSize, disposePicking]);
 
   // Streaming-LOD path: when the page hands an octreeSource (CVPO derivative)
   // instead of raw data, open it with two Range reads and render camera-driven
@@ -8446,7 +8521,7 @@ function PointCloudCanvasInner(
   // build, mirroring the file viewer's step-by-step feedback. Streaming LOD
   // never downloads the original — it reports through loadStage ('parsing'
   // while the octree opens) and the LOD stats badge afterwards.
-  const isDownloading = !data && !octreeSource;
+  const isDownloading = !data && !octreeSource && !sequenceFrame;
   const loadingLabel = isDownloading
     ? t('annotate.pointCloudLoading.downloading')
     : loadStage === 'parsing'

@@ -244,26 +244,33 @@ Phase 0 에서 채운다. 이후 관문마다 이 값과 비교한다.
 
 ## Phase 5 — 프레임 교체와 프레임 캐시 (관문)
 
-- [ ] `src/lib/sequence-frame-cache.ts`: 읽어서 푼 프레임을 보관한다. 지금 프레임의 앞뒤 8 프레임을 미리 읽고, 한도(프레임
+- [x] `src/lib/sequence-frame-cache.ts`: 읽어서 푼 프레임을 보관한다. 지금 프레임의 앞뒤 8 프레임을 미리 읽고, 한도(프레임
       64개 또는 점 합 800만 개 가운데 먼저 닿는 쪽)를 넘으면 지금 프레임에서 먼 것부터 버린다. 건너뛴 요청은 취소한다.
-      한도는 처음 값이고 이 phase 에서 재 보고 고친다
-- [ ] `PointCloudCanvas`: `sequenceFrame?: {index, cloud}` 를 더한다. 바뀌면 새 점 객체를 세운 뒤 같은 틱에 옛 것과
+      한도는 처음 값이고 이 phase 에서 재 보고 고친다. 한 번에 두 프레임을 읽는다. 비운(`dispose`) 뒤에도 다시
+      쓸 수 있게 했다(StrictMode 의 마운트 되풀이). 한도는 처음 값 그대로 둔다(아래 잰 값 참고)
+- [x] `PointCloudCanvas`: `sequenceFrame?: {key, index, cloud}` 를 더한다(`key` 가 바뀌면 첫 프레임으로 보고 카메라를
+      맞춘다). 바뀌면 새 점 객체를 세운 뒤 같은 틱에 옛 것과
       바꾼다(빈 화면 · 불러오는 중 덮개 없음). 카메라 · 그리드 · 지면 높이 · 직교 보기 · 선택은 그대로 두고, 첫 프레임에서만
-      카메라를 맞춘다
-- [ ] `sequenceFrame` 이 있으면 `data` · `octreeSource` 경로는 돌지 않는다. 없으면 지금 경로가 그대로 돈다
-- [ ] `onCloudLoaded` 는 첫 프레임에서만 부르고, 프레임마다는 `onFrameMounted(index, info)` 를 부른다
-- [ ] `src/Editor3D.tsx`: 시퀀스면 `getSampleContent` · `octreeUrl` 을 부르지 않고 캐시가 준 프레임을 캔버스에 준다.
-      `setSampleMeta` 로 프레임 수 · `fps` 를 스토어에 싣는다
-- [ ] 첫 프레임을 읽는 동안의 진행 표시, 프레임을 읽지 못했을 때의 오류와 다시 하기
-- [ ] 시퀀스에서 감출 것: 옥트리 · 텍스처 서브탭, "이전 샘플에서 복제"(메뉴 · 단축키). 남는 서브탭이 없으면 샘플 탭을
+      카메라를 맞춘다. 그리드도 첫 프레임에서만 세운다(Phase 4 의 `installCloud` 에서 `rebuildGrid` 를 `fit` 뒤로 옮겼다.
+      단일 클라우드는 늘 `fit` 이라 같다)
+- [x] `sequenceFrame` 이 있으면 `data` · `octreeSource` 경로는 돌지 않는다. 없으면 지금 경로가 그대로 돈다
+- [x] `onCloudLoaded` 는 첫 프레임에서만 부르고, 프레임마다는 `onFrameMounted(index, info)` 를 부른다
+- [x] `src/Editor3D.tsx`: 시퀀스면 `getSampleContent` · `octreeUrl` 을 부르지 않고 캐시가 준 프레임을 캔버스에 준다.
+      `setSampleMeta` 로 프레임 수 · `fps` 를 스토어에 싣는다. 캐시와 "마지막으로 보인 프레임" 은
+      `src/lib/useSequenceFrames.ts` 가 맡는다. 꼴이 맞지 않는 시퀀스는 오류(`role="alert"`)를 보이고 아무것도 받지
+      않는다
+- [x] 첫 프레임을 읽는 동안의 진행 표시, 프레임을 읽지 못했을 때의 오류와 다시 하기
+- [x] 시퀀스에서 감출 것: 옥트리 · 텍스처 서브탭, "이전 샘플에서 복제"(메뉴 · 단축키). 남는 서브탭이 없으면 샘플 탭을
       감춘다
-- [ ] 시험 `sequence-frame-cache.test.ts`: 미리 읽는 순서, 한도에서 버리는 순서, 건너뛴 요청 취소, 실패한 프레임 다시
+- [x] 시험 `sequence-frame-cache.test.ts`: 미리 읽는 순서, 한도에서 버리는 순서, 건너뛴 요청 취소, 실패한 프레임 다시
       읽기, 샘플이 바뀌면 비운다
-- [ ] 시험 `Editor3D.test.tsx`: 시퀀스 샘플은 `sequenceFrame` 을 주고 `data` 를 주지 않는다, 단일 샘플은 Phase 0 의
+- [x] 시험 `Editor3D.test.tsx`: 시퀀스 샘플은 `sequenceFrame` 을 주고 `data` 를 주지 않는다, 단일 샘플은 Phase 0 의
       시험 그대로다, 감출 것이 감춰진다
-- [ ] 프레임 하나를 읽고 푸는 시간을 `e2e-tests/files/grid.laz` 로 재서 이 문서에 적는다
-- [ ] format · lint · build · `./test run` · `./check-all.sh`
-- [ ] 체크리스트 갱신, `/git-commit` — `feat(canvas): Swap sequence frames in place`
+- [x] 프레임 하나를 읽고 푸는 시간을 `e2e-tests/files/grid.laz` 로 재서 이 문서에 적는다. Node 24 에서 `loadPointCloud`
+      (1,600 점 LAZ): 첫 회 19.6 ms(wasm 준비), 그 뒤 중앙값 5.1 ms. 10 Hz(100 ms)에 넉넉하다. 2만 점 프레임은
+      Phase 11 의 샘플로 브라우저에서 다시 본다
+- [x] format · lint · build · `./test run` · `./check-all.sh`
+- [x] 체크리스트 갱신, `/git-commit` — `feat(canvas): Swap sequence frames in place`
 
 ## Phase 6 — 시간줄 · 재생 · 단축키
 

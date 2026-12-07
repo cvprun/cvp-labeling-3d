@@ -100,6 +100,7 @@ import {
   useFetchAnnotations,
   useHostFeatures,
   useHostFunctions,
+  useSequenceFeature,
   useKeypointPresets,
   usePrefetchNeighbor,
   useRefreshAnnotations,
@@ -155,11 +156,13 @@ import {
   isRegistrationSolvable,
   metadataWithRegistration,
   sampleOctreeMeta,
+  sampleSequenceMeta,
   sampleTextureMeta,
   shouldStreamOctree,
   type TextureCorrespondence,
   type TextureRegistration,
 } from '@/lib/sample-meta';
+import {useSequenceFrames} from '@/lib/useSequenceFrames';
 import {cn} from '@/ui/cn';
 import {
   useAnnotationEditor,
@@ -218,6 +221,7 @@ const SIDEBAR_WIDTH_STORAGE_KEY = 'cvp.annotate.sidebarWidth';
 // 썸네일 서브탭은 host 의 선택 묶음이 있을 때만 있다.
 // Tailwind 가 찾도록 클래스 이름을 통째로 적는다.
 const GRID_COLS: Record<number, string> = {
+  1: 'grid-cols-1',
   2: 'grid-cols-2',
   3: 'grid-cols-3',
   4: 'grid-cols-4',
@@ -573,6 +577,56 @@ export default function Editor3D({
 
   const {data: sample} = useSample(sampleId);
   const {data: serverAnnotations} = useAnnotations(sampleId);
+  // 시퀀스(docs/guides/host-port.md "시퀀스"): host 가 `sequence` 묶음을 줄 때만 판정한다. 판정이 null 이면 지금처럼
+  // 단일 클라우드다. 꼴이 맞지 않으면(ok: false) 단일 클라우드로 잘못 열지 않고 오류를 보인다.
+  const sequenceFeature = useSequenceFeature();
+  const sequenceCheck = useMemo(
+    () =>
+      sequenceFeature && sample && sample.sample_type === 'point_cloud'
+        ? sampleSequenceMeta(sample)
+        : null,
+    [sequenceFeature, sample]
+  );
+  const sequenceMeta = sequenceCheck?.ok ? sequenceCheck.meta : null;
+  const isSequence = sequenceMeta !== null;
+  const sequenceInvalid = sequenceCheck !== null && !sequenceCheck.ok;
+  const sequenceRouted = sequenceCheck !== null;
+  const currentFrame = useAnnotationEditor(s => s.currentFrame);
+  const setSampleMeta = useAnnotationEditor(s => s.setSampleMeta);
+  const sequenceFrames = useSequenceFrames({
+    datasetId: sample?.dataset_id,
+    sampleId: sample?.id,
+    meta: sequenceMeta,
+    feature: sequenceFeature,
+    currentFrame,
+  });
+  // 샘플 탭의 서브탭. 시퀀스는 텍스처 · 옥트리를 감추고, 남는 것이 없으면 샘플 탭도 감춘다.
+  const sampleSubtabs = useMemo(
+    () =>
+      [
+        features.tags && 'tags',
+        !isSequence && 'texture',
+        features.thumbnail && 'thumbnail',
+        !isSequence && 'octree',
+      ].filter((tab): tab is string => typeof tab === 'string'),
+    [features.tags, features.thumbnail, isSequence]
+  );
+  const shownSampleSubtab = sampleSubtabs.includes(sampleSubtab)
+    ? sampleSubtab
+    : (sampleSubtabs[0] ?? sampleSubtab);
+  const shownSidebarTab =
+    sidebarTab === 'sample' && sampleSubtabs.length === 0 ? 'objects' : sidebarTab;
+  const sequenceFrameCount = sequenceMeta?.frameCount ?? 0;
+  const sequenceFps = sequenceMeta?.fps ?? 0;
+  // 시퀀스를 열면 프레임 수 · 재생 속도를 스토어에 싣는다. 단일 클라우드는 resetEditor 가 둔 처음 값('cloud')이다.
+  useEffect(() => {
+    if (!isSequence) return;
+    setSampleMeta({
+      sampleType: 'sequence',
+      totalFrames: sequenceFrameCount,
+      fps: sequenceFps,
+    });
+  }, [sample?.id, isSequence, sequenceFrameCount, sequenceFps, setSampleMeta]);
   const {data: siblingSamples} = useSiblingSamples(sample?.dataset_id ?? undefined);
   // Classes and tags are scoped to the dataset, not the project.
   const {data: classRows} = useClasses(sample?.dataset_id ?? undefined);
@@ -931,6 +985,11 @@ export default function Editor3D({
     setAutoSegHasHidden(false);
   }, []);
 
+  // 시퀀스의 프레임마다 점 수 · 필드가 다를 수 있다. 표시 상태(자르기 · 인스턴스)는 첫 프레임에서만 새로 한다.
+  const handleFrameMounted = useCallback((_index: number, info: PointCloudInfo) => {
+    setPointCloudInfo(info);
+  }, []);
+
   // point_segmentation annotations live in the 3D canvas labels buffer, not the
   // store; split them out so each side gets only what it renders.
   const segmentationItems = useMemo<SegmentationEntry[]>(
@@ -989,7 +1048,8 @@ export default function Editor3D({
   // Fetch the point cloud (authenticated) as an ArrayBuffer fed directly into
   // PointCloudCanvas.
   useEffect(() => {
-    if (!sample || sample.sample_type !== 'point_cloud') {
+    // 시퀀스는 원본 하나를 받지 않는다. 프레임은 useSequenceFrames 가 읽는다.
+    if (!sample || sample.sample_type !== 'point_cloud' || sequenceRouted) {
       setPointCloudBuffer(null);
       setPointCloudOctreeSource(null);
       setPointCloudProgress(null);
@@ -1028,7 +1088,14 @@ export default function Editor3D({
     return () => {
       cancelled = true;
     };
-  }, [sample, mediaReloadKey, fullLoadSampleId, getSampleContent, octreeUrl]);
+  }, [
+    sample,
+    mediaReloadKey,
+    fullLoadSampleId,
+    getSampleContent,
+    octreeUrl,
+    sequenceRouted,
+  ]);
 
   // Streaming LOD renders rgb/height/intensity only — label needs the painted
   // segmentation buffers and texture needs UVs, both full-load-only. Snap back.
@@ -1193,7 +1260,8 @@ export default function Editor3D({
   // (Ctrl/Cmd+Shift+V) — mirrors Supervisely's "duplicate from previous image"
   // for sequential frames.
   const handleCloneFromPrevious = useCallback(async () => {
-    if (!hasPrevious) return;
+    // 시퀀스는 샘플 하나가 프레임 여럿이다. 이전 샘플의 객체는 맞는 프레임이 없다.
+    if (!hasPrevious || isSequence) return;
     const prevId = siblingIds[currentIndex - 1];
     if (!prevId) return;
     // Segmentation belongs to the previous cloud's points, and rows the 3D
@@ -1201,7 +1269,14 @@ export default function Editor3D({
     const data = (await fetchAnnotations(prevId).catch(() => null))?.filter(isStoreRow);
     if (!data || data.length === 0) return;
     cloneFromPrevious(data);
-  }, [hasPrevious, siblingIds, currentIndex, cloneFromPrevious, fetchAnnotations]);
+  }, [
+    hasPrevious,
+    isSequence,
+    siblingIds,
+    currentIndex,
+    cloneFromPrevious,
+    fetchAnnotations,
+  ]);
 
   // Read through a ref so the handler below stays referentially stable — it is
   // handed to the memoized canvas, which must not re-render on every selection
@@ -3098,7 +3173,9 @@ export default function Editor3D({
           onStatusChange={features.sampleStatus ? handleStatusChange : undefined}
           onShowShortcuts={() => setShortcutsOpen(true)}
           onShowRawData={handleShowRawData}
-          onCloneFromPrevious={hasPrevious ? handleCloneFromPrevious : undefined}
+          onCloneFromPrevious={
+            hasPrevious && !isSequence ? handleCloneFromPrevious : undefined
+          }
           extraActions={pcHeaderActions}
         />
         {saveError && (
@@ -3143,8 +3220,11 @@ export default function Editor3D({
             <PointCloudCanvas
               ref={pointCloudCanvasRef}
               data={pointCloudBuffer ?? undefined}
+              sequenceFrame={sequenceFrames.frame}
               octreeSource={pointCloudOctreeSource}
-              downloadProgress={pointCloudProgress}
+              downloadProgress={
+                isSequence ? sequenceFrames.progress : pointCloudProgress
+              }
               colorView={pointCloudColorMode}
               textureBitmap={textureBitmap}
               textureRegistration={effectiveRegistration}
@@ -3152,6 +3232,7 @@ export default function Editor3D({
               onPickWorldPoint={handlePickWorldPoint}
               worldMarkers={uvRegWorldMarkers}
               onCloudLoaded={handleCloudLoaded}
+              onFrameMounted={isSequence ? handleFrameMounted : undefined}
               onLodShownPointsChange={setLodShownPoints}
               fileName={sample.name}
               annotations={annotations}
@@ -3239,18 +3320,39 @@ export default function Editor3D({
                 />
               }
             />
-            {mediaError ? (
+            {mediaError || (isSequence && sequenceFrames.status === 'error') ? (
               <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/40">
                 <div className="flex flex-col items-center gap-3">
                   <AlertCircle className="h-8 w-8 text-white" />
-                  <p className="text-sm text-white/80">{t('annotate.mediaError')}</p>
+                  <p className="text-sm text-white/80">
+                    {isSequence
+                      ? t('annotate.sequence.frameError', {frame: currentFrame + 1})
+                      : t('annotate.mediaError')}
+                  </p>
                   <button
                     type="button"
                     className="rounded bg-white/10 px-3 py-1 text-sm text-white hover:bg-white/20"
-                    onClick={() => setMediaReloadKey(k => k + 1)}
+                    onClick={() =>
+                      isSequence
+                        ? sequenceFrames.retry()
+                        : setMediaReloadKey(k => k + 1)
+                    }
                   >
                     {t('annotate.mediaRetry')}
                   </button>
+                </div>
+              </div>
+            ) : null}
+            {sequenceInvalid ? (
+              <div
+                role="alert"
+                className="absolute inset-0 z-20 flex items-center justify-center bg-black/60"
+              >
+                <div className="flex max-w-sm flex-col items-center gap-3 text-center">
+                  <AlertCircle className="h-8 w-8 text-white" />
+                  <p className="text-sm text-white/80">
+                    {t('annotate.sequence.invalid')}
+                  </p>
                 </div>
               </div>
             ) : null}
@@ -3287,7 +3389,7 @@ export default function Editor3D({
             className="@container/tabs flex shrink-0 flex-col bg-sidebar"
           >
             <Tabs
-              value={sidebarTab}
+              value={shownSidebarTab}
               onValueChange={setSidebarTab}
               className="flex min-h-0 flex-1 flex-col gap-0"
             >
@@ -3321,15 +3423,17 @@ export default function Editor3D({
                 </TabsTrigger>
                 {/* 포인트 클라우드는 샘플 단위 속성이 태그 말고도 있어(텍스처) 하나의
                   "샘플" 탭으로 묶고, 그 안에서 서브탭으로 나눈다. */}
-                <TabsTrigger
-                  value="sample"
-                  aria-label={t('annotate.tabs.sample')}
-                  title={t('annotate.tabs.sample')}
-                  className="min-w-0 gap-1 px-1 text-xs"
-                >
-                  <FileBox className={TAB_ICON_CLASS} />
-                  <span className={TAB_LABEL_CLASS}>{t('annotate.tabs.sample')}</span>
-                </TabsTrigger>
+                {sampleSubtabs.length > 0 && (
+                  <TabsTrigger
+                    value="sample"
+                    aria-label={t('annotate.tabs.sample')}
+                    title={t('annotate.tabs.sample')}
+                    className="min-w-0 gap-1 px-1 text-xs"
+                  >
+                    <FileBox className={TAB_ICON_CLASS} />
+                    <span className={TAB_LABEL_CLASS}>{t('annotate.tabs.sample')}</span>
+                  </TabsTrigger>
+                )}
                 {features.issues && (
                   <TabsTrigger
                     value="issues"
@@ -3467,17 +3571,12 @@ export default function Editor3D({
 
                 <TabsContent value="sample" className="mt-0 flex h-full flex-col">
                   <Tabs
-                    value={sampleSubtab}
+                    value={shownSampleSubtab}
                     onValueChange={setSampleSubtab}
                     className="flex min-h-0 flex-1 flex-col gap-0"
                   >
                     <TabsList
-                      className={cn(
-                        SUBTAB_LIST_CLASS,
-                        GRID_COLS[
-                          2 + Number(features.tags) + Number(features.thumbnail)
-                        ]
-                      )}
+                      className={cn(SUBTAB_LIST_CLASS, GRID_COLS[sampleSubtabs.length])}
                     >
                       {features.tags && (
                         <TabsTrigger
@@ -3492,17 +3591,19 @@ export default function Editor3D({
                           </span>
                         </TabsTrigger>
                       )}
-                      <TabsTrigger
-                        value="texture"
-                        aria-label={t('annotate.tabs.texture')}
-                        title={t('annotate.tabs.texture')}
-                        className={SUBTAB_TRIGGER_CLASS}
-                      >
-                        <ImageIcon className={SUBTAB_ICON_CLASS} />
-                        <span className={SUBTAB_LABEL_CLASS}>
-                          {t('annotate.tabs.texture')}
-                        </span>
-                      </TabsTrigger>
+                      {!isSequence && (
+                        <TabsTrigger
+                          value="texture"
+                          aria-label={t('annotate.tabs.texture')}
+                          title={t('annotate.tabs.texture')}
+                          className={SUBTAB_TRIGGER_CLASS}
+                        >
+                          <ImageIcon className={SUBTAB_ICON_CLASS} />
+                          <span className={SUBTAB_LABEL_CLASS}>
+                            {t('annotate.tabs.texture')}
+                          </span>
+                        </TabsTrigger>
+                      )}
                       {features.thumbnail && (
                         <TabsTrigger
                           value="thumbnail"
@@ -3516,17 +3617,19 @@ export default function Editor3D({
                           </span>
                         </TabsTrigger>
                       )}
-                      <TabsTrigger
-                        value="octree"
-                        aria-label={t('annotate.tabs.octree')}
-                        title={t('annotate.tabs.octree')}
-                        className={SUBTAB_TRIGGER_CLASS}
-                      >
-                        <Boxes className={SUBTAB_ICON_CLASS} />
-                        <span className={SUBTAB_LABEL_CLASS}>
-                          {t('annotate.tabs.octree')}
-                        </span>
-                      </TabsTrigger>
+                      {!isSequence && (
+                        <TabsTrigger
+                          value="octree"
+                          aria-label={t('annotate.tabs.octree')}
+                          title={t('annotate.tabs.octree')}
+                          className={SUBTAB_TRIGGER_CLASS}
+                        >
+                          <Boxes className={SUBTAB_ICON_CLASS} />
+                          <span className={SUBTAB_LABEL_CLASS}>
+                            {t('annotate.tabs.octree')}
+                          </span>
+                        </TabsTrigger>
+                      )}
                     </TabsList>
                     <div className="min-h-0 flex-1 overflow-y-auto">
                       {features.tags && (

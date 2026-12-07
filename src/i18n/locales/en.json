@@ -537,6 +537,10 @@
       "label": "Points to show",
       "labeledOnly": "Labeled"
     },
+    "sequence": {
+      "frameError": "Could not load frame {{frame}}.",
+      "invalid": "This sequence cannot open: its frame count and frame list (metadata.frames) do not match."
+    },
     "shortcuts": {
       "button": "Keyboard shortcuts",
       "cat": {

@@ -537,6 +537,10 @@
       "label": "보여 줄 점",
       "labeledOnly": "라벨된 점"
     },
+    "sequence": {
+      "frameError": "{{frame}}번 프레임을 불러오지 못했습니다.",
+      "invalid": "시퀀스 정보가 맞지 않아 열 수 없습니다. 프레임 수와 프레임 목록(metadata.frames)을 확인하세요."
+    },
     "shortcuts": {
       "button": "키보드 단축키",
       "cat": {

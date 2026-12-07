@@ -46,6 +46,22 @@ vi.mock('@/components/PointCloudCanvas', async () => {
   return {default: PointCloudCanvas};
 });
 
+// 시퀀스의 프레임은 파서 워커가 푼다. jsdom 에서는 시험이 정한 점 수의 빈 클라우드를 돌려준다.
+const parser = vi.hoisted(() => ({
+  parse: (_buffer: ArrayBuffer, name: string) => {
+    const count = Number(/(\d+)/.exec(name)?.[1] ?? 1) + 1;
+    return Promise.resolve({
+      positions: new Float32Array(count * 3),
+      colors: null,
+      count,
+    });
+  },
+}));
+vi.mock('@/lib/point-cloud-worker-proxy', () => ({
+  parsePointCloudOffThread: (buffer: ArrayBuffer, name: string) =>
+    parser.parse(buffer, name),
+}));
+
 const SAMPLE = {
   id: 'sample-1',
   dataset_id: 'dataset-1',
@@ -452,6 +468,136 @@ describe('Editor3D', () => {
         }).toEqual(snapshot);
       }
     );
+  });
+
+  describe('sequence', () => {
+    const SEQUENCE = {
+      ...SAMPLE,
+      name: 'drive.zip',
+      frame_count: 3,
+      metadata: {fps: 5, frames: [{name: '0.pcd'}, {name: '1.pcd'}, {name: '2.pcd'}]},
+    } as Sample;
+    const SEQUENCE_QUERY = {data: SEQUENCE, isLoading: false};
+    type CanvasFrameProps = {
+      data?: ArrayBuffer;
+      sequenceFrame?: {key: string; index: number; cloud: {count: number}} | null;
+    };
+    const frameProps = () => canvas.props as CanvasFrameProps;
+
+    function sequenceHost(over: Partial<Editor3DHost> = {}) {
+      const frameContent = vi.fn(() => Promise.resolve(CONTENT));
+      const content = vi.fn(() => Promise.resolve(CONTENT));
+      const host = makeHost({
+        useSample: () => SEQUENCE_QUERY,
+        getSampleContent: content,
+        sequence: {getSampleFrameContent: frameContent},
+        ...over,
+      });
+      return {host, frameContent, content};
+    }
+
+    it('hands the canvas frames from the bundle instead of the whole original', async () => {
+      const {host, frameContent, content} = sequenceHost();
+      await renderReady(host);
+      await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(0));
+      expect(frameProps().sequenceFrame).toMatchObject({
+        key: expect.stringContaining('sample-1'),
+        cloud: {count: 1},
+      });
+      expect(frameProps().data).toBeUndefined();
+      expect(content).not.toHaveBeenCalled();
+      expect(frameContent).toHaveBeenCalledWith(
+        'dataset-1',
+        'sample-1',
+        0,
+        expect.any(Function)
+      );
+      expect(useAnnotationEditor.getState()).toMatchObject({
+        sampleType: 'sequence',
+        totalFrames: 3,
+        fps: 5,
+      });
+
+      // 다음 프레임으로 가면 캔버스가 그 프레임을 받는다(이미 미리 읽어 두었다).
+      act(() => useAnnotationEditor.getState().setCurrentFrame(2));
+      await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(2));
+      expect(frameProps().sequenceFrame?.cloud.count).toBe(3);
+    });
+
+    it('keeps showing the last frame while the next one loads', async () => {
+      const release = new Map<number, () => void>();
+      const slow = vi.fn((_d: string, _s: string, index: number) =>
+        index === 0
+          ? Promise.resolve(CONTENT)
+          : new Promise<Blob>(resolve => release.set(index, () => resolve(CONTENT)))
+      );
+      const {host} = sequenceHost({sequence: {getSampleFrameContent: slow}});
+      await renderReady(host);
+      await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(0));
+      act(() => useAnnotationEditor.getState().setCurrentFrame(1));
+      expect(frameProps().sequenceFrame?.index).toBe(0);
+      await act(async () => release.get(1)?.());
+      await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(1));
+    });
+
+    it('offers a retry when a frame cannot load', async () => {
+      const failing = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValue(CONTENT);
+      const {host} = sequenceHost({sequence: {getSampleFrameContent: failing}});
+      renderEditor({host});
+      const retry = await screen.findByRole('button', {name: 'annotate.mediaRetry'});
+      expect(screen.getByText('annotate.sequence.frameError')).toBeInTheDocument();
+      await userEvent.click(retry);
+      await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(0));
+      expect(
+        screen.queryByText('annotate.sequence.frameError')
+      ).not.toBeInTheDocument();
+    });
+
+    it('hides the texture and octree sub-tabs and cloning from the previous sample', async () => {
+      const user = userEvent.setup();
+      const fetchPrevious = vi.fn(() => Promise.resolve([]));
+      const siblings = {
+        data: [{...SAMPLE, id: 'sample-0', name: 'prev.ply'} as Sample, SEQUENCE],
+        isLoading: false,
+      };
+      const {host} = sequenceHost({
+        useSiblingSamples: () => siblings,
+        useFetchAnnotations: () => fetchPrevious,
+      });
+      await renderReady(host);
+      await user.click(screen.getByRole('tab', {name: 'annotate.tabs.sample'}));
+      const sampleTabs = screen.getAllByRole('tablist')[1];
+      expect(
+        within(sampleTabs)
+          .getAllByRole('tab')
+          .map(tab => tab.getAttribute('aria-label'))
+      ).toEqual(['annotate.tabs.tags', 'annotate.tabs.thumbnail']);
+
+      await user.keyboard('{Control>}{Shift>}v{/Shift}{/Control}');
+      expect(fetchPrevious).not.toHaveBeenCalled();
+    });
+
+    it('drops the sample tab when no sub-tab is left', async () => {
+      const {host} = sequenceHost({tags: undefined, thumbnail: undefined});
+      await renderReady(host);
+      expect(screen.queryByRole('tab', {name: 'annotate.tabs.sample'})).toBeNull();
+    });
+
+    it('shows an error instead of a single cloud when the frame list does not match', async () => {
+      const broken = {
+        data: {...SEQUENCE, metadata: {frames: [{name: '0.pcd'}]}} as Sample,
+        isLoading: false,
+      };
+      const {host, content, frameContent} = sequenceHost({useSample: () => broken});
+      await renderReady(host);
+      expect(screen.getByRole('alert')).toHaveTextContent('annotate.sequence.invalid');
+      expect(content).not.toHaveBeenCalled();
+      expect(frameContent).not.toHaveBeenCalled();
+      expect(frameProps().sequenceFrame ?? null).toBeNull();
+    });
   });
 
   it('옥트리 스트리밍 중에는 세그멘테이션 도구를 끈다', async () => {
