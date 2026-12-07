@@ -26,6 +26,9 @@ cvp-labeling-3d: 포인트 클라우드 라벨링 편집기 npm 라이브러리(
 - 첫 화면이 읽는 데모 모듈은 라이브러리를 가져오지 않는다(three 가 첫 화면에 실린다). [데모 앱 안내서](docs/guides/demo-app.md) 의 "덩어리"
 - 워커는 `new Worker(new URL('@/lib/…-worker.ts', import.meta.url), …)` 꼴로 만든다. 라이브러리 빌드가 이 꼴을 찾아 인라인 워커로 바꾼다([게시](docs/guides/publishing.md) 의 "워커 · wasm")
 - 데모 앱의 데이터는 메모리에만 있다. 서버 호출을 더하지 않는다
+- 시퀀스(라이다 시계열)는 샘플 하나다. 키프레임 사이에 보간한 가상 객체(`virt_<trackId>_<frame>`)는 스토어 · 저장에
+  넣지 않는다. 단일 클라우드의 동작은 바꾸지 않는다([host 포트 안내서](docs/guides/host-port.md) 의 "시퀀스",
+  [계획](docs/plans/lidar-sequence.md))
 
 ## 시험
 

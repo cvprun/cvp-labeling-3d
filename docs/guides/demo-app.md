@@ -109,7 +109,9 @@ labeling.cvp.run 의 공식 데이터셋(`public/official/`)에서 옮겼고, �
 `build.ts` 는 labeling.cvp.run 의 CVP 내보내기와 같은 꼴에 어노테이션의 `track_id` 와 클래스의 `hotkey` 를 더한다.
 클래스의 `settings` 에는 키포인트 뼈대가 있다. 치수선 · 가이드는 `x_labeling_3d` 칸에 샘플 이름별로 싣는다
 (`{"scan.ply": {"dimensions": […], "guides": […]}}`, 둘 다 없는 샘플은 싣지 않는다). 한 줄은 `kind` · `geometry` ·
-`label` · `is_hidden` · `is_locked` 이다. labeling 의 CVP 업로드는 이 칸을 모르므로 무시한다.
+`label` · `is_hidden` · `is_locked` 이다. labeling 의 CVP 업로드는 이 칸을 모르므로 무시한다. 시퀀스 샘플의
+어노테이션은 `frame_index` · `track_id` 를 그대로 싣는다(점 분할은 프레임마다 한 줄씩). 시퀀스 샘플의 이름은 zip
+이름 또는 폴더 이름이므로, 같은 zip · 폴더와 함께 다시 놓으면 프레임과 트랙을 이어서 연다.
 
 `parse.ts` 는 이 칸들을 읽고 모르는 칸은 무시한다. 종류를 모르거나 도형이 없는 치수선 · 가이드는 읽지 못한 줄로
 센다. 클래스는 이름으로 맞추고, 없으면 힌트(색 · 도형 · 설정 · 단축키)로 만든다. 단축키가 `null` 이면 단축키 없는

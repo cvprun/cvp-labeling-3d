@@ -393,14 +393,18 @@ Phase 0 에서 채운다. 이후 관문마다 이 값과 비교한다.
 
 ## Phase 10 — 이슈 · 태그의 프레임과 문서
 
-- [ ] 이슈(선택 묶음): 시퀀스에서 만든 이슈에 지금 프레임을 싣고, 이슈는 자기 프레임에서만 보인다. 이슈를 고르면 그
-      프레임으로 간다
-- [ ] 태그(선택 묶음): 프레임 구간이 있는 샘플 태그를 시간줄의 태그 줄에 보인다. 2D 의 구간 입력을 옮긴다
-- [ ] 시험: 묶음이 없으면 지금처럼 감춘다, 단일 샘플의 이슈 · 태그 화면 그대로
-- [ ] `README.md` · `README.ko.md` · `CLAUDE.md` · `docs/guides/host-port.md` · `docs/guides/demo-app.md` 를 맞춘다
-- [ ] `docs/guides/origin.md`: 이 저장소에서 더한 것(시퀀스)과 2D 에서 옮긴 파일을 적는다
-- [ ] format · lint · build · `./test run`
-- [ ] 체크리스트 갱신, `/git-commit` — `feat(sequence): Link issues and tags to frames`
+- [x] 이슈(선택 묶음): 시퀀스에서 만든 이슈에 지금 프레임을 싣고, 이슈는 자기 프레임에서만 보인다. 이슈를 고르면 그
+      프레임으로 간다(`frame_index` 가 `null` 인 이슈는 모든 프레임에 보인다. 이슈를 고르면 재생도 멈춘다. 이슈 패널에
+      2D 의 프레임 배지를 옮겼다(`onSeekFrame` 을 줄 때만 그린다))
+- [x] 태그(선택 묶음): 프레임 구간이 있는 샘플 태그를 시간줄의 태그 줄에 보인다. 2D 의 구간 입력을 옮긴다(시간줄은 Phase 6 에서 이미
+      태그 줄을 그린다. 편집기가 `sampleTags` · `tagMetas` 를 넘긴다. `TagsPanel` 은 2D 의 파일 그대로다)
+- [x] 시험: 묶음이 없으면 지금처럼 감춘다, 단일 샘플의 이슈 · 태그 화면 그대로(기존 묶음 시험이 그대로 통과한다.
+      `TagsPanel.test.tsx` 에 구간 입력이 없을 때 · 있을 때, `Editor3D.test.tsx` 의 "issues and tags" 에 장면의 이슈 ·
+      이슈 고르기 · 새 이슈의 프레임 · 시간줄의 태그 줄. 편집기 시험의 i18n 대역에 `i18n.language` 를 더했다)
+- [x] `README.md` · `README.ko.md` · `CLAUDE.md` · `docs/guides/host-port.md` · `docs/guides/demo-app.md` 를 맞춘다
+- [x] `docs/guides/origin.md`: 이 저장소에서 더한 것(시퀀스)과 2D 에서 옮긴 파일을 적는다
+- [x] format · lint · build · `./test run`. 시험 974
+- [x] 체크리스트 갱신, `/git-commit` — `feat(sequence): Link issues and tags to frames`
 
 ## Phase 11 — 데모 샘플: PandaSet 시퀀스 세 개 (관문)
 

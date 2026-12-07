@@ -78,4 +78,36 @@ describe('TagsPanel', () => {
     await user.click(screen.getByRole('button', {name: 'annotate.tags.remove'}));
     expect(onRemove).toHaveBeenCalledWith('a1');
   });
+
+  it('hides the frame range unless asked (single clouds)', () => {
+    render(
+      <TagsPanel
+        title="Sample tags"
+        tagMetas={tagMetas}
+        availableScope="sample"
+        appliedTags={[{id: 'a1', tag_meta_id: 't1', value: null}]}
+      />
+    );
+    expect(screen.queryByText('annotate.tags.frameRange')).not.toBeInTheDocument();
+  });
+
+  it('edits the frame range of an applied tag in a sequence', async () => {
+    const user = userEvent.setup();
+    const onRangeChange = vi.fn();
+    render(
+      <TagsPanel
+        title="Sample tags"
+        tagMetas={tagMetas}
+        availableScope="sample"
+        appliedTags={[
+          {id: 'a1', tag_meta_id: 't1', value: null, frame_index: 2, frame_end: null},
+        ]}
+        showFrameRange
+        onRangeChange={onRangeChange}
+      />
+    );
+    expect(screen.getByText('annotate.tags.frameRange')).toBeInTheDocument();
+    await user.type(screen.getByPlaceholderText('end'), '7');
+    expect(onRangeChange).toHaveBeenLastCalledWith('a1', 2, 7);
+  });
 });

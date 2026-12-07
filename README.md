@@ -26,6 +26,11 @@ lines, in your browser. Files never leave your device.
   points inside), rectangle and lasso segmentation, **Auto segment** (clusters the cloud and labels
   each cluster), dimensions (`D`) and guide lines (`U`). Top, front and side views sit beside the
   3D view.
+- **Sequences**: drop a zip of point cloud frames, or a folder of them (the demo asks whether the
+  folder is one sequence or a sample per file), to label a LiDAR sequence as one sample. A timeline
+  plays (`Space`) and steps (arrow keys) through the frames. Press `N` on a shape to add a keyframe
+  on the current frame (`Shift+N` removes it); the editor interpolates the shape between keyframes.
+  Point segmentation is kept per frame.
 - **Texture and octree**: the **Sample** tab attaches a photo as a texture and builds a streaming
   octree (CVPO) in the browser. A sample with an octree can open in streaming mode, which reads the
   octree from memory node by node.
@@ -93,8 +98,10 @@ export function Labeling(props: {
 }
 ```
 
-Issues, tags, the sample status and thumbnails are optional bundles of the host port: leave one out
-and the editor hides its controls. Keep the editor mounted while the user moves between samples (only
+Issues, tags, the sample status, thumbnails and sequences are optional bundles of the host port:
+leave one out and the editor hides its controls. A sample opens as a sequence when the host gives the
+`sequence` bundle and the sample has `frame_count` and `metadata.frames` (see "Sequences" in the host
+port guide). Keep the editor mounted while the user moves between samples (only
 change `sampleId`); each mount creates four WebGL contexts.
 
 **CSS**, two ways:

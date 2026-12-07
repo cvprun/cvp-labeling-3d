@@ -29,6 +29,26 @@
 - 라이브러리 빌드(`vite.lib.config.ts`)만 워커를 인라인으로 묶는다(소스는 그대로다). [게시](publishing.md) 의
   "워커 · wasm"
 
+## 시퀀스
+
+라이다 시계열(시퀀스)은 이 저장소에서 더했다. 시간줄 · 트랙 · 키프레임은 cvp-labeling-2d(`a1e8f16`, 2026-12-07)의
+동영상 라벨링에서 옮겼다. 계획과 결정은 [lidar-sequence](../plans/lidar-sequence.md) 에 있다.
+
+| 2D 에서 옮긴 것                                                                                                                 | 3D 에서                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `src/lib/interpolation.ts` 의 `locate` 와 시험                                                                                  | 같은 파일. 보간은 3D 도형(큐보이드 · 점 · 폴리라인 · 폴리곤 · 키포인트)으로 새로 썼다 |
+| 스토어의 `addKeyframe` · `materializeKeyframe(s)` · `mergeIntoTrack` · `assignToTrack` · `detachFromTrack` 과 시험              | `src/store/annotation-editor.ts`. `removeKeyframe`(Shift+N)을 더했다                  |
+| `src/components/TimelinePanel.tsx` 와 시험                                                                                      | 같은 파일. 읽어 둔 프레임 띠와 "점 분할" 줄을 더했다                                  |
+| `ObjectsPanel` 의 트랙 묶음 · 프레임 배지, `ObjectProperties` 의 키프레임 · 트랙 칸, `CanvasContextMenu` 의 트랙 항목           | 같은 파일들. 시퀀스에서만 그린다                                                      |
+| `TagsPanel` 의 프레임 구간 입력, `IssuesPanel` 의 프레임 배지                                                                   | 같은 파일들. 시퀀스에서만 그린다                                                      |
+| 문구 `annotate.timeline.*` · `annotate.track.*` · `annotate.addKeyframe` · `annotate.issues.frame` · `annotate.tags.frameRange` | `src/i18n/locales/`                                                                   |
+
+3D 에서만 더한 것: 회전 보간(`src/lib/rotation.ts`), 프레임 계산(`src/lib/sequence-frames.ts`), 프레임 읽기 · 미리
+읽기(`src/lib/useSequenceFrames.ts`), 캔버스의 프레임 갈아 끼우기(`installCloud` 의 `fit`), 프레임별 점 분할, 선택
+묶음 `sequence`, 데모의 zip · 폴더 시퀀스(`demo/intake/zip-index.ts`).
+
+## 고친 결함
+
 labeling 에도 있는 결함을 고친 것(labeling 에 되돌릴지는 그쪽에서 정한다):
 
 - 저장 단추 · Ctrl+S 가 어노테이션만 저장하고 치수선 · 가이드는 30초 자동 저장을 기다렸다. 저장 직후 샘플을

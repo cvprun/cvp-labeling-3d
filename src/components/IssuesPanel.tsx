@@ -22,6 +22,8 @@ interface IssuesPanelProps {
   onSelectIssue: (id: string | null) => void;
   onSetStatus: (id: string, status: IssueStatus) => void;
   onDeleteIssue: (id: string) => void;
+  /** 시퀀스에서만 준다. 주면 프레임이 있는 이슈에 그 프레임으로 가는 배지를 보인다. */
+  onSeekFrame?: (frame: number) => void;
 }
 
 /** Right-of-`@` mailbox, or a fallback label for self / unknown authors. */
@@ -60,6 +62,7 @@ function IssuesPanel({
   onSelectIssue,
   onSetStatus,
   onDeleteIssue,
+  onSeekFrame,
 }: IssuesPanelProps) {
   const {t, i18n} = useEditorI18n();
   const [filter, setFilter] = useState<Filter>('all');
@@ -169,6 +172,26 @@ function IssuesPanel({
                     <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                       <MessageSquare className="h-2.5 w-2.5" />
                       {t('annotate.issues.commentCount', {count: issue.comment_count})}
+                      {onSeekFrame && issue.frame_index !== null && (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={e => {
+                            e.stopPropagation();
+                            onSeekFrame(issue.frame_index as number);
+                          }}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.stopPropagation();
+                              onSeekFrame(issue.frame_index as number);
+                            }
+                          }}
+                          title={t('annotate.issues.goToFrame')}
+                          className="rounded bg-muted px-1 hover:bg-accent"
+                        >
+                          {t('annotate.issues.frame', {frame: issue.frame_index})}
+                        </span>
+                      )}
                     </span>
                   </span>
                   <ChevronDown

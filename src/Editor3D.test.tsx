@@ -7,7 +7,15 @@ import {createFakeHost, renderWithHost} from '@/host/testing';
 import Editor3D from '@/Editor3D';
 import {useAnnotationEditor} from '@/store/annotation-editor';
 import type {ReplaceAnnotationsItem} from '@/types/annotation';
-import type {AnnotationRow, ClassDef, CuboidGeometry, Sample} from '@/types/dataset';
+import type {
+  AnnotationRow,
+  ClassDef,
+  CuboidGeometry,
+  Issue,
+  Sample,
+  SampleTag,
+  TagMeta,
+} from '@/types/dataset';
 
 global.URL.createObjectURL = vi.fn(() => 'blob:mock');
 global.URL.revokeObjectURL = vi.fn();
@@ -15,6 +23,7 @@ global.URL.revokeObjectURL = vi.fn();
 vi.mock('@/i18n/useEditorI18n', () => ({
   useEditorI18n: () => ({
     t: (key: string) => key,
+    i18n: {language: 'en'},
     changeLanguage: vi.fn(),
     getCurrentLanguage: () => 'en',
   }),
@@ -902,6 +911,128 @@ describe('Editor3D', () => {
         // 키프레임 프레임으로 가면 그 키프레임을 고른다.
         act(() => store().setCurrentFrame(2));
         await waitFor(() => expect(store().selectedIds).toEqual(['k2']));
+      });
+
+      describe('issues and tags', () => {
+        const issue = (id: string, frame: number | null): Issue => ({
+          id,
+          sample_id: 'sample-1',
+          author_id: 'user-1',
+          author_email: null,
+          pos_x: 0,
+          pos_y: 0,
+          pos_z: 0,
+          frame_index: frame,
+          status: 'open',
+          resolved_by: null,
+          resolved_at: null,
+          comment_count: 0,
+          created_at: '2026-01-01T00:00:00Z',
+          updated_at: '2026-01-01T00:00:00Z',
+        });
+        const ISSUES = {
+          data: [issue('i0', 0), issue('i2', 2), issue('in', null)],
+          isLoading: false,
+        };
+        const TAG_METAS = {
+          data: [
+            {
+              id: 'tm-1',
+              dataset_id: 'dataset-1',
+              name: 'rain',
+              color: '#3b82f6',
+              value_type: 'none',
+              applicable_to: 'sample',
+              possible_values: null,
+              created_at: '',
+              updated_at: '',
+            } satisfies TagMeta,
+          ],
+          isLoading: false,
+        };
+        const SAMPLE_TAGS = {
+          data: [
+            {
+              id: 'st-1',
+              sample_id: 'sample-1',
+              tag_meta_id: 'tm-1',
+              value: null,
+              frame_index: 1,
+              frame_end: 2,
+            } satisfies SampleTag,
+          ],
+          isLoading: false,
+        };
+        const base = createFakeHost();
+        const sceneIssueIds = () =>
+          ((canvas.props as {issues: Issue[]}).issues ?? []).map(i => i.id);
+
+        function openIssues(create = vi.fn()) {
+          const {host} = sequenceHost({
+            issues: {
+              ...base.issues!,
+              useSampleIssues: () => ISSUES,
+              useCreateIssue: () => ({
+                mutate: create,
+                mutateAsync: create,
+                isPending: false,
+              }),
+            },
+            tags: {
+              ...base.tags!,
+              useTagMetas: () => TAG_METAS,
+              useSampleTags: () => SAMPLE_TAGS,
+            },
+          });
+          return renderReady(host);
+        }
+
+        it('shows only the shown frame issues and frameless ones in the scene', async () => {
+          await openIssues();
+          await waitFor(() => expect(frameProps().sequenceFrame?.index).toBe(0));
+          expect(sceneIssueIds()).toEqual(['i0', 'in']);
+          act(() => store().setCurrentFrame(2));
+          await waitFor(() => expect(sceneIssueIds()).toEqual(['i2', 'in']));
+        });
+
+        it('seeks to the frame of a selected issue', async () => {
+          await openIssues();
+          act(() => store().setIsPlaying(true));
+          act(() =>
+            (canvas.props as {onSelectIssue: (id: string) => void}).onSelectIssue('i2')
+          );
+          expect(store()).toMatchObject({currentFrame: 2, isPlaying: false});
+          // 프레임 없는 이슈는 프레임을 바꾸지 않는다.
+          act(() =>
+            (canvas.props as {onSelectIssue: (id: string) => void}).onSelectIssue('in')
+          );
+          expect(store().currentFrame).toBe(2);
+        });
+
+        it('pins a new issue to the current frame', async () => {
+          const create = vi.fn();
+          await openIssues(create);
+          act(() => store().setCurrentFrame(1));
+          const props = () =>
+            canvas.props as {
+              onPlaceComment: (x: number, y: number, z: number) => void;
+              onSubmitCommentDraft: (body: string) => void;
+            };
+          act(() => props().onPlaceComment(1, 2, 3));
+          act(() => props().onSubmitCommentDraft('look'));
+          expect(create).toHaveBeenCalledWith(
+            expect.objectContaining({body: 'look', frameIndex: 1}),
+            expect.anything()
+          );
+        });
+
+        it('draws frame-ranged sample tags on the timeline', async () => {
+          await openIssues();
+          const region = await screen.findByRole('region', {
+            name: 'annotate.timeline.title',
+          });
+          expect(within(region).getByText('rain')).toBeInTheDocument();
+        });
       });
 
       describe('point labels per frame', () => {

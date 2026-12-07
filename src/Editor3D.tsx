@@ -1587,6 +1587,8 @@ export default function Editor3D({
           posY: commentDraft.y,
           posZ: commentDraft.z,
           body,
+          // 시퀀스의 이슈는 만든 프레임에 붙는다.
+          frameIndex: isSequence ? useAnnotationEditor.getState().currentFrame : null,
         },
         {
           onSuccess: created => {
@@ -1598,12 +1600,13 @@ export default function Editor3D({
         }
       );
     },
-    [sampleId, commentDraft, createIssueMutation, setTool]
+    [sampleId, commentDraft, createIssueMutation, setTool, isSequence]
   );
 
   const handleCancelCommentDraft = useCallback(() => setCommentDraft(null), []);
 
-  // Selecting an issue (from a pin or the list) reveals the Issues tab.
+  // Selecting an issue (from a pin or the list) reveals the Issues tab and, in
+  // a sequence, seeks to the frame the pin lives on.
   const handleSelectIssue = useCallback(
     (id: string | null) => {
       setSelectedIssueId(id);
@@ -1611,8 +1614,21 @@ export default function Editor3D({
       // A comment pin and an object selection are mutually exclusive.
       clearSelection();
       setSidebarTab('issues');
+      const issue = issues.find(i => i.id === id);
+      if (isSequence && issue && issue.frame_index !== null) {
+        setIsPlaying(false);
+        setCurrentFrame(issue.frame_index);
+      }
     },
-    [clearSelection]
+    [clearSelection, issues, isSequence, setIsPlaying, setCurrentFrame]
+  );
+  // 시퀀스에서 장면에는 지금 프레임의 이슈만 보인다. 프레임이 없는 이슈는 모든 프레임에 보인다.
+  const sceneIssues = useMemo(
+    () =>
+      isSequence
+        ? issues.filter(i => i.frame_index === null || i.frame_index === currentFrame)
+        : issues,
+    [issues, isSequence, currentFrame]
   );
 
   // Selecting any object (from the canvas, list, rubber-band, or select-all)
@@ -2973,6 +2989,20 @@ export default function Editor3D({
     },
     [sampleId, sampleTags, upsertSampleTagMutation]
   );
+  const handleSampleTagRange = useCallback(
+    (id: string, frameIndex: number | null, frameEnd: number | null) => {
+      const existing = sampleTags.find(tg => tg.id === id);
+      if (!existing || !sampleId) return;
+      void upsertSampleTagMutation.mutateAsync({
+        sampleId,
+        tagMetaId: existing.tag_meta_id,
+        value: existing.value,
+        frameIndex,
+        frameEnd,
+      });
+    },
+    [sampleId, sampleTags, upsertSampleTagMutation]
+  );
   // 오브젝트 행의 접이식(chevron) 영역에 들어가는 인라인 속성 에디터. 어느 행이든
   // 펼칠 수 있도록 선택 상태가 아니라 행의 어노테이션을 직접 받는다. 기본 크기
   // 저장(onApplyCuboidDefaultSize)은 cuboid 지오메트리에서만 그려지고 cuboid는
@@ -3032,6 +3062,8 @@ export default function Editor3D({
         id: tg.id,
         tag_meta_id: tg.tag_meta_id,
         value: tg.value,
+        frame_index: tg.frame_index,
+        frame_end: tg.frame_end,
       })),
     [sampleTags]
   );
@@ -3480,6 +3512,8 @@ export default function Editor3D({
       onAdd={handleSampleTagAdd}
       onRemove={handleSampleTagRemove}
       onValueChange={handleSampleTagValue}
+      onRangeChange={handleSampleTagRange}
+      showFrameRange={isSequence}
       onCreateTagMeta={handleOpenCreateTagMeta}
       onEditTagMeta={handleOpenEditTagMeta}
     />
@@ -3655,7 +3689,7 @@ export default function Editor3D({
                 onAddPolyline3D={handleAddPolyline3D}
                 onAddPolygon3D={handleAddPolygon3D}
                 onAddKeypoints3D={handleAddKeypoints3D}
-                issues={features.issues && showComments ? issues : []}
+                issues={features.issues && showComments ? sceneIssues : []}
                 selectedIssueId={selectedIssueId}
                 commentDraft={commentDraft}
                 isSubmittingComment={createIssueMutation.isPending}
@@ -3741,6 +3775,8 @@ export default function Editor3D({
                 selectedIds={selectedIds}
                 readyFrames={sequenceFrames.readyFrames}
                 segmentationFrames={segmentationFrames}
+                sampleTags={sampleTags}
+                tagMetas={tagMetas}
                 onSeek={handleSeekFrame}
                 onTogglePlay={handleTogglePlay}
                 onSelectObject={selectAnnotation}
@@ -4090,6 +4126,7 @@ export default function Editor3D({
                       onSelectIssue={handleSelectIssue}
                       onSetStatus={handleSetIssueStatus}
                       onDeleteIssue={handleDeleteIssue}
+                      onSeekFrame={isSequence ? handleSeekFrame : undefined}
                     />
                   </TabsContent>
                 )}

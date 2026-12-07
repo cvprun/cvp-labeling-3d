@@ -99,6 +99,8 @@ export interface AppliedTag {
   id: string;
   tag_meta_id: string;
   value: string | null;
+  frame_index?: number | null;
+  frame_end?: number | null;
 }
 
 interface TagsPanelProps {
@@ -109,7 +111,13 @@ interface TagsPanelProps {
   onAdd?: (tagMetaId: string, value: string | null) => void;
   onRemove?: (appliedTagId: string) => void;
   onValueChange?: (appliedTagId: string, value: string | null) => void;
+  onRangeChange?: (
+    appliedTagId: string,
+    frameIndex: number | null,
+    frameEnd: number | null
+  ) => void;
   disabled?: boolean;
+  showFrameRange?: boolean;
   /** Open the create dialog for a brand-new tag definition (header button). */
   onCreateTagMeta?: () => void;
   /** Edit a tag definition by double-clicking its applied-tag row. */
@@ -129,7 +137,9 @@ function TagsPanel({
   onAdd,
   onRemove,
   onValueChange,
+  onRangeChange,
   disabled = false,
+  showFrameRange = false,
   onCreateTagMeta,
   onEditTagMeta,
   collapsible = false,
@@ -321,6 +331,38 @@ function TagsPanel({
                       >
                         <X className="h-3 w-3" />
                       </Button>
+                    )}
+                    {showFrameRange && (
+                      <div className="flex basis-full items-center gap-1 pt-1 text-[10px] text-muted-foreground">
+                        <span>{t('annotate.tags.frameRange')}</span>
+                        <NumberInput
+                          spinnerSize="xs"
+                          wrapperClassName="w-16"
+                          value={applied.frame_index ?? ''}
+                          onChange={e => {
+                            const v =
+                              e.target.value === '' ? null : Number(e.target.value);
+                            onRangeChange?.(applied.id, v, applied.frame_end ?? null);
+                          }}
+                          className="h-5 text-[10px]"
+                          placeholder="start"
+                          disabled={disabled}
+                        />
+                        <span>–</span>
+                        <NumberInput
+                          spinnerSize="xs"
+                          wrapperClassName="w-16"
+                          value={applied.frame_end ?? ''}
+                          onChange={e => {
+                            const v =
+                              e.target.value === '' ? null : Number(e.target.value);
+                            onRangeChange?.(applied.id, applied.frame_index ?? null, v);
+                          }}
+                          className="h-5 text-[10px]"
+                          placeholder="end"
+                          disabled={disabled}
+                        />
+                      </div>
                     )}
                   </li>
                 </Hint>
