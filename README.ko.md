@@ -157,7 +157,7 @@ host 가 `sequence` 묶음을 주고 샘플에 `frame_count` 와 `metadata.frame
 
 ## 게시
 
-`package.json` 의 `version` 과 같은 `v*` 태그를 푸시하면 `.github/workflows/publish.yml` 이 모두 점검하고 Trusted
+`package.json` 의 `version` 과 같은 태그(`0.1.0` 처럼 `v` 없이)를 푸시하면 `.github/workflows/publish.yml` 이 모두 점검하고 Trusted
 Publishing 으로 npm 에 게시한다. [docs/guides/publishing.md](docs/guides/publishing.md) 를 본다.
 
 ## 라이선스
